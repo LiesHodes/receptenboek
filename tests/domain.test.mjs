@@ -1,0 +1,82 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as d from '../app/js/domain.js';
+
+const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-6, `${a} != ${b}`);
+const base = { name: 'Basis', version: { ingredients: [{ name: 'Melk', grams: 500 }, { name: 'Suiker', grams: 500 }] } };
+const vanille = { base_grams: 1000, ingredients: [{ name: 'Vanille', grams: 10 }, { name: 'suiker', grams: -100 }] };
+
+test('getallen met komma, punt en onzin', () => {
+  assert.equal(d.parseNum('12,5'), 12.5);
+  assert.equal(d.parseNum('1.250,5'), 1250.5);
+  assert.equal(d.parseNum('-3'), -3);
+  for (const x of ['', 'abc', '1,2,3', '-', '.']) assert.ok(Number.isNaN(d.parseNum(x)), x);
+  assert.equal(d.fmtG(2.54), '2,5');
+  assert.equal(d.fmtG(1250.4), '1250');
+  assert.equal(d.tidy(' bloem AH  t65 '), 'Bloem AH t65');
+});
+test('basis en recept worden opgeteld, ook negatief en hoofdletterongevoelig', () => {
+  const c = d.compose(vanille, base);
+  assert.equal(c.rows.length, 3);
+  near(c.baseTotal, 1000); near(c.recipeTotal, -90); near(c.total, 910);
+  near(d.rowSum(c.rows.find((r) => r.name === 'Suiker')), 400);
+});
+test('een kleinere hoeveelheid basis schaalt de basis', () => {
+  near(d.compose({ ...vanille, base_grams: 250 }, base).baseTotal, 250);
+});
+test('portie M van een ijsrecept is inclusief basis (oude app gaf 10 g)', () => {
+  const c = d.compose({ base_grams: 1000, ingredients: [{ name: 'Vanille', grams: 10 }] }, base);
+  near(c.total * d.scaleFactor(c, { mode: 'portion', size: 'M', count: 1 }, {}), 1010);
+});
+test('portiegrootte: recept gaat voor boek, boek voor percentage', () => {
+  const fixed = { mode: 'fixed', grams: { S: 600, M: 900, L: null }, pct: { S: 20, L: 50 } };
+  assert.equal(d.portionGrams('S', { portions: fixed, own: { S: 111 }, total: 1000 }), 111);
+  assert.equal(d.portionGrams('S', { portions: fixed, total: 1000 }), 600);
+  assert.equal(d.portionGrams('L', { portions: fixed, total: 1000 }), 1350);
+  assert.equal(d.portionGrams('S', { portions: fixed, own: { M: 100 }, total: 1000 }), 80);
+  assert.equal(d.portionGrams('S', { total: 1000 }), 750);
+  near(d.portionGrams('L', { total: 1000 }), 1100);
+});
+test('schalen op totaal, ingrediënt en basis', () => {
+  const c = d.compose(vanille, base);
+  near(d.scaleComp(c, d.scaleFactor(c, { mode: 'total', grams: 455 })).total, 455);
+  near(d.scaleComp(c, d.scaleFactor(c, { mode: 'ingredient', name: 'suiker', grams: 200 })).total, 455);
+  near(d.scaleComp(c, d.scaleFactor(c, { mode: 'base', grams: 500 })).baseTotal, 500);
+  assert.equal(d.scaleFactor(c, { mode: 'ingredient', name: 'bestaat niet', grams: 5 }), null);
+  assert.equal(d.scaleFactor(c, { mode: 'total', grams: 0 }), null);
+});
+test('versies: op datum, beste versie of anders nieuwste', () => {
+  const v = [{ id: 'b', date: '2025-01-02' }, { id: 'a', date: '2025-01-01' }, { id: 'c', date: null }];
+  assert.deepEqual(d.sortVersions(v).map((x) => x.id), ['a', 'b', 'c']);
+  assert.equal(d.bestVersion({ best_version_id: 'a' }, v).id, 'a');
+  assert.equal(d.bestVersion({ best_version_id: 'weg' }, v).id, 'c');
+});
+test('controle: dubbel, nul en negatief', () => {
+  const r = (name, raw) => ({ name, raw, grams: d.parseNum(raw) });
+  const { errors, filled } = d.validateIngredients([r('Ei', '1'), r('ei', '2'), r('', ''), r('Zout', '0'), r('Suiker', '-5'), r('Melk', '-5')], ['suiker']);
+  assert.equal(filled, 5);
+  assert.deepEqual([...errors.keys()], [1, 3, 5]);
+});
+test('eenheden', () => {
+  const m = d.unitMap([{ ingredient: 'zout', unit: 'snufje', grams: 0.5 }]);
+  assert.equal(d.conversions('Zout', 2, m), '4 snufje');
+  assert.equal(d.conversions('Meel', 2, m), '');
+});
+test('lijst: plus en min zijn omkeerbaar en kunnen niet op nul uitkomen', () => {
+  const item = { name: 'X', number: 1, factor: 1, base_name: null, portion_grams: 100, rows: [{ name: 'Meel', base: null, recipe: 200 }] };
+  item.factor = d.adjustList(item, 1, 'portie', 1); near(d.listComp(item).total, 300);
+  item.factor = d.adjustList(item, 100, 'gram', -1); near(d.listComp(item).total, 200);
+  assert.equal(d.adjustList(item, 500, 'gram', -1), null);
+  assert.match(d.listText([item]), /Totaal ingrediënten[\s\S]*Meel +200/);
+  assert.equal(d.listTotals([item, item]).all[0].grams, 400);
+});
+test('filteren en sorteren op score', () => {
+  const items = [{ name: 'B', categories: ['Fruit'], ingredients: ['Ei'], rating: 5 }, { name: 'A', categories: [], ingredients: [], rating: 0 }];
+  assert.deepEqual(d.filterRecipes(items).map((i) => i.name), ['A', 'B']);
+  assert.deepEqual(d.filterRecipes(items, { sort: 'high' }).map((i) => i.name), ['B', 'A']);
+  assert.equal(d.filterRecipes(items, { category: 'fruit', ingredient: 'ei' }).length, 1);
+});
+
+test('getallen met een punt als duizendteken', () => {
+  assert.deepEqual(['1.000', '12.500', '1.250,5', '1,250.5', '0.125', '12.5', '12,5', '1,125'].map(d.parseNum), [1000, 12500, 1250.5, 1250.5, 0.125, 12.5, 12.5, 1.125]);
+});

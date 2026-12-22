@@ -1,0 +1,99 @@
+// Onderdelen die op meerdere schermen terugkomen: ingrediëntentabel, deelvenster, kopiëren.
+import { h, dialog, formDialog, field, input, select, button, choose, attempt, toast, go, confirm, icon } from '../ui.js';
+import { fmtG, rowSum, conversions } from '../domain.js';
+import * as model from '../model.js';
+import * as store from '../store.js';
+import * as cloud from '../cloud.js';
+
+export function ingredientTable(comp, { units = model.units(), baseLink = null } = {}) {
+  const split = comp.baseTotal !== 0 && comp.recipeTotal !== 0;
+  const cell = (n, strong) => h('td', { class: strong ? 'n strong' : 'n' }, n == null ? '' : `${fmtG(n)} g`);
+  const total = (n) => h('td', { class: 'n' }, `${fmtG(n)} g`);
+  return h('table', { class: split ? 'ing split' : 'ing' },
+    h('thead', {}, h('tr', {}, h('th', {}, 'Ingrediënt'), split && [h('th', { class: 'n' }, 'Basis'), h('th', { class: 'n' }, 'Recept')], h('th', { class: 'n' }, split ? 'Som' : 'Hoeveelheid'))),
+    h('tbody', {}, comp.rows.map((r) => {
+      const conv = conversions(r.name, rowSum(r), units);
+      return h('tr', { class: split && r.base != null ? 'from-base' : '' }, h('th', { scope: 'row' }, r.name, conv && h('small', {}, conv)),
+        split && [cell(r.base), cell(r.recipe)], cell(rowSum(r), true));
+    })),
+    h('tfoot', {}, h('tr', {}, h('th', { scope: 'row' }, 'Totaal'), split && [total(comp.baseTotal), total(comp.recipeTotal)], total(comp.total))),
+    baseLink);
+}
+
+/** Delen met een vriend of een andere gebruiker (P9). */
+export function shareDialog({ book, recipe }) {
+  const item = book || recipe;
+  if (!cloud.configured()) {
+    return dialog('Delen', () => h('p', {}, 'Delen werkt zodra de app met Supabase is verbonden. Tot die tijd kun je een back-up maken bij "Importeren en back-up" en die versturen.'));
+  }
+  const friends = model.friends();
+  const other = input({ placeholder: 'Gebruikersnaam of e-mailadres', autocapitalize: 'none' });
+  const otherField = h('div', { hidden: friends.length > 0 }, field('Gebruikersnaam of e-mailadres', other));
+  const pick = select([...friends.map((f) => f.name), ['', 'Iemand anders ...']], friends[0]?.name ?? '', (v) => { otherField.hidden = !!v; });
+  const shared = model.outgoing().filter((s) => (s.book_id || s.recipe_id) === item.id);
+  return formDialog(`${book ? 'Receptenboek' : 'Recept'} "${item.name}" delen`, () => [
+    friends.length > 0 && field('Delen met', pick), otherField,
+    h('p', { class: 'hint' }, 'De ontvanger krijgt een melding. Na accepteren kan die persoon meelezen en een eigen kopie maken, maar niets in jouw versie wijzigen.'),
+    shared.length > 0 && h('div', { class: 'stack' }, h('strong', {}, 'Nu gedeeld met'), shared.map((s) => {
+      const row = h('div', { class: 'line' }, h('span', {}, model.username(s.recipient), s.status === 'pending' && h('small', {}, ' nog niet geaccepteerd')),
+        button('Stoppen', async () => { if (await attempt(() => cloud.removeShare(s.id), 'Delen is gestopt.')) row.remove(); }, { kind: 'small' }));
+      return row;
+    })),
+  ], { submit: 'Verzenden', onsubmit: async () => {
+    const who = (friends.length && pick.value) || other.value.trim();
+    if (!who) throw new Error('Vul in met wie je wilt delen.');
+    await cloud.share(who, book ? { bookId: book.id } : { recipeId: recipe.id });
+    toast(`Verstuurd naar ${who}.`);
+  } });
+}
+
+/** Kopie maken van een (gedeeld) boek of recept in de eigen verzameling. */
+export async function copyToMine({ book, recipe }) {
+  if (book) {
+    const r = await attempt(() => model.cloneIn(model.bundle({ bookId: book.id })), 'Het boek staat nu bij je eigen boeken.');
+    if (r) go(`boek/${r.bookId}`);
+    return;
+  }
+  const targets = model.books();
+  if (!targets.length) { toast('Maak eerst een eigen receptenboek aan.', { error: true }); return; }
+  const id = targets.length === 1 ? targets[0].id : await choose('Kopiëren naar', null, targets.map((b) => ({ value: b.id, label: b.name })));
+  if (!id) return;
+  const r = await attempt(() => model.cloneIn(model.bundle({ recipeId: recipe.id }), store.get('books', id)), 'Het recept is gekopieerd.');
+  if (r) go(`boek/${id}/${r.recipeId || ''}`);
+}
+
+/** Vraagt wat er weg moet: deze versie of alles. Bewaakt dat een gebruikte basis blijft bestaan. */
+export async function removeRecipe(recipe, version = null) {
+  const versions = model.versionsOf(recipe.id);
+  const users = recipe.is_base ? model.usersOfBase(recipe.id) : [];
+  let what = 'all';
+  if (version && versions.length > 1) {
+    what = await choose(`${recipe.name} verwijderen`, 'Dit kun je niet ongedaan maken. Archiveren kan ook; dan kun je het recept later terugzetten.', [
+      { value: 'one', label: `Alleen versie ${versions.indexOf(version) + 1}`, danger: true },
+      { value: 'all', label: `Het hele recept`, text: `Alle ${versions.length} versies`, danger: true }]);
+    if (!what) return false;
+  }
+  if (what === 'one') { await model.deleteVersion(recipe, version); toast('De versie is verwijderd.'); return 'one'; }
+  if (users.length) {
+    await dialog('Deze basis is nog in gebruik', () => [h('p', {}, `${recipe.name} wordt gebruikt in: ${users.map((u) => u.name).join(', ')}.`),
+      h('p', {}, 'Kies in die recepten eerst een andere basis, of archiveer de basis.')]);
+    return false;
+  }
+  if (versions.length <= 1 || !version) {
+    if (!(await confirm(`${recipe.name} verwijderen`, 'Dit kun je niet ongedaan maken.', 'Verwijderen', true))) return false;
+  }
+  await model.deleteRecipe(recipe); toast(`${recipe.name} is verwijderd.`); return 'all';
+}
+export async function archiveItem(table, row) {
+  const isBook = table === 'books';
+  if (!(await confirm(`${row.name} archiveren`, `${isBook ? 'Het receptenboek' : 'Het recept'} verdwijnt uit je overzicht. Je kunt het altijd terugzetten via Archief.`, 'Archiveren'))) return false;
+  await model.archive(table, row);
+  toast(`${row.name} is gearchiveerd.`, { action: 'Ongedaan maken', onaction: () => model.restore(table, store.get(table, row.id)) });
+  return true;
+}
+export async function removeBook(book) {
+  const n = model.allRecipesOf(book.id).length;
+  if (!(await confirm(`${book.name} verwijderen`, `Dit verwijdert het boek met ${n} ${n === 1 ? 'recept' : 'recepten'} definitief. Dit kun je niet ongedaan maken.`, 'Verwijderen', true))) return false;
+  await model.deleteBook(book); toast(`${book.name} is verwijderd.`); return true;
+}
+export const note = (text, ...actions) => h('div', { class: 'note' }, icon('info'), h('p', {}, text), actions);

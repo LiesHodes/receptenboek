@@ -1,0 +1,41 @@
+# Test de app en zet hem online. Draait bij elke wijziging op main.
+# Eenmalig nodig: Settings > Pages > Source: GitHub Actions.
+name: Publiceren
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: publiceren-${{ github.ref }}
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm test
+  online:
+    needs: test
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Versienummer zetten, zodat apparaten de nieuwe versie ophalen
+        run: |
+          sed -i "s/const VERSION = 'dev'/const VERSION = '${GITHUB_SHA::12}'/" app/sw.js
+          grep -q "VERSION = '${GITHUB_SHA::12}'" app/sw.js
+      - uses: actions/configure-pages@v6
+      - uses: actions/upload-pages-artifact@v5
+        with: { path: app }
+      - id: deploy
+        uses: actions/deploy-pages@v5

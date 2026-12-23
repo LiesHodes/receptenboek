@@ -87,8 +87,11 @@ test('eenheden: mL heel, de rest op kwarten', () => {
   assert.equal(d.fmtUnit(249.6, 'mL'), '250');
 });
 test('bereiding: oven, eigen invulling en oude lijstregels', () => {
-  assert.equal(d.prepLine({ temp: 180, minutes: 20 }), 'Oven: 180 °C, 20 min');
-  assert.equal(d.prepLine({ label: 'IJsmachine', temp: -5, minutes: 35, text: 'voorkoelen' }), 'IJsmachine: -5 °C, 35 min, voorkoelen');
+  assert.equal(d.prepLine({ temp: 180, minutes: 20 }), 'Oven: Temperatuur 180 °C, Tijd 20 min');
+  assert.equal(d.prepLine({ label: 'IJsmachine', temp: -5, minutes: 35, text: 'voorkoelen' }), 'IJsmachine: Temperatuur -5 °C, Tijd 35 min, Toelichting voorkoelen');
+  assert.equal(d.prepLine({ label: 'Koelkast', items: [{ name: 'Rusttijd', value: 'een nacht' }, { name: 'Leeg', value: '' }] }), 'Koelkast: Rusttijd een nacht');
+  assert.deepEqual(d.prepDefaults('oven', { mode: 'oven', label: '' }), ['Temperatuur', 'Tijd']);
+  assert.deepEqual(d.prepDefaults('custom', { mode: 'custom', items: ['Draaitijd'] }), ['Draaitijd']);
   assert.equal(d.prepLine(null), '');
   const comp = d.compose({ ingredients: [{ name: 'Meel', grams: 10 }] });
   const text = (oven) => d.recipeText({ name: 'x', number: 1, count: 1, comp, oven, steps: [], notes: '' });

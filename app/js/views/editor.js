@@ -1,9 +1,9 @@
 // Recept aanmaken, aanpassen, als nieuwe versie opslaan, hernoemen of kopiëren.
 import { h, button, iconButton, go, toast, dialog, field, input, number, suffix, select, segmented, help, icon, fill, textarea, toggle, sortable, choose, confirm, stars, attempt } from '../ui.js';
-import { UNITS, SIZES, SIZE_LABELS, parseNum, fmtInput, fmtG, tidy, key, today, sumGrams, compose, scaleFactor, portionGrams, validateIngredients, unitMap, prepLabel, isOven } from '../domain.js';
+import { UNITS, SIZES, SIZE_LABELS, parseNum, fmtInput, fmtG, tidy, key, today, sumGrams, compose, scaleFactor, portionGrams, validateIngredients, unitMap, prepLabel, isOven, prepItems, prepDefaults } from '../domain.js';
 import * as model from '../model.js';
 import * as store from '../store.js';
-import { ingredientTable } from './shared.js';
+import { ingredientTable, prepRows } from './shared.js';
 import { setVersion } from './book.js';
 
 export function editorView(bookId, recipeId, versionId) {
@@ -27,15 +27,18 @@ export function editorView(bookId, recipeId, versionId) {
   const date = h('input', { type: 'date', value: v.date || '' });
   const notes = textarea({ value: v.notes, maxlength: 20000, rows: 3 });
   // ---------- bereiding: oven, eigen invulling of geen ----------
-  const temp = number({ value: fmtInput(v.oven?.temp) });
-  const minutes = number({ value: fmtInput(v.oven?.minutes) });
-  const prepNote = input({ value: v.oven?.text || '', maxlength: 300, placeholder: 'Bijvoorbeeld hetelucht of afgedekt' });
   const prepName = input({ value: v.oven && !isOven(v.oven) ? prepLabel(v.oven) : book.prep?.label || '', maxlength: 40, placeholder: 'Bijvoorbeeld IJsmachine' });
   let prepMode = v.oven ? (isOven(v.oven) ? 'oven' : 'custom') : book.prep?.mode || 'oven';
+  const blankRows = (mode) => prepDefaults(mode, book.prep).map((n) => ({ name: n }));
+  const prep = prepRows(v.oven ? prepItems(v.oven) : blankRows(prepMode), { onchange: touch });
   const prepNameField = field('Naam van de bereiding', prepName);
-  const prepFields = h('div', { class: 'stack' }, prepNameField, h('div', { class: 'cols' }, field('Temperatuur', suffix(temp, '°C')), field('Tijd', suffix(minutes, 'min'))), field('Toelichting', prepNote));
+  const prepFields = h('div', { class: 'stack' }, prepNameField, prep.el);
   const drawPrep = () => { prepFields.hidden = prepMode === 'none'; prepNameField.hidden = prepMode !== 'custom'; };
-  const prepSelect = select([['oven', 'Oven'], ['custom', 'Eigen invulling'], ['none', 'Geen']], prepMode, (m) => { prepMode = m; drawPrep(); });
+  const prepSelect = select([['oven', 'Oven'], ['custom', 'Eigen invulling'], ['none', 'Geen']], prepMode, (m) => {
+    prepMode = m;
+    if (m !== 'none' && !prep.rows().some((r) => r.value)) prep.set(blankRows(m)); // nog niets ingevuld
+    drawPrep();
+  });
   drawPrep();
 
   // ---------- categorieën ----------
@@ -117,14 +120,14 @@ export function editorView(bookId, recipeId, versionId) {
     SIZES.forEach((s) => { own[s].placeholder = fmtG(portionGrams(s, { portions: book.portions, own: { ...o, [s]: null }, total: currentComp?.total || 0 })); });
   }
 
-  // ---------- schalen ----------
+  // ---------- omrekenen ----------
   async function scaleRows() {
     drawPreview();
     let mode = 'total'; const amount = number(); const error = h('p', { class: 'error-text', role: 'alert' });
     const ing = select(currentComp.rows.map((r) => r.name)); const box = h('div', { class: 'stack' });
     const hasBase = !recipe.is_base && currentComp.baseTotal > 0;
-    const factor = await dialog('Hoeveelheden schalen', (close) => {
-      const draw = () => fill(box, segmented('Schalen op', [['total', 'Totaal'], ['ingredient', 'Ingrediënt'], hasBase && ['base', 'Basis']].filter(Boolean), mode, (m) => { mode = m; draw(); }),
+    const factor = await dialog('Hoeveelheden omrekenen', (close) => {
+      const draw = () => fill(box, segmented('Omrekenen op', [['total', 'Totaal'], ['ingredient', 'Ingrediënt'], hasBase && ['base', 'Basis']].filter(Boolean), mode, (m) => { mode = m; draw(); }),
         mode === 'ingredient' && field('Ingrediënt', ing), field('Nieuwe hoeveelheid', suffix(amount, 'g')));
       draw();
       return h('form', { novalidate: true, onsubmit: (e) => {
@@ -132,7 +135,7 @@ export function editorView(bookId, recipeId, versionId) {
         const f = scaleFactor(currentComp, { mode, name: ing.value, grams: parseNum(amount.value) });
         if (f) close(f); else error.textContent = 'Vul een hoeveelheid boven 0 in.';
       } }, h('p', { class: 'hint' }, 'Rekent alle ingevulde hoeveelheden om. Zo leg je het recept vast in een andere maat.'), box, error,
-      h('div', { class: 'row end' }, button('Annuleren', () => close()), button('Schalen', null, { kind: 'primary', type: 'submit' })));
+      h('div', { class: 'row end' }, button('Annuleren', () => close()), button('Omrekenen', null, { kind: 'primary', type: 'submit' })));
     });
     if (!factor) return;
     const els = [...rows().map((r) => r.amount), ...(v.base_recipe_id ? [baseGrams] : [])];
@@ -143,9 +146,9 @@ export function editorView(bookId, recipeId, versionId) {
       return [el, { before, after: el.value }];
     })) };
     resetButton.hidden = false; touch(); drawPreview();
-    toast('De hoeveelheden zijn geschaald.');
+    toast('De hoeveelheden zijn omgerekend.');
   }
-  // Terug naar de hoeveelheden van vóór het schalen; wat daarna is getypt, rekent mee terug.
+  // Terug naar de hoeveelheden van vóór het omrekenen; wat daarna is getypt, rekent mee terug.
   let scaling = null;
   const resetButton = button('Herstellen', () => {
     [...rows().map((r) => r.amount), baseGrams].forEach((el) => {
@@ -153,7 +156,7 @@ export function editorView(bookId, recipeId, versionId) {
       if (saved && saved.after === el.value) el.value = saved.before;
       else if (Number.isFinite(n) && (saved || el !== baseGrams)) el.value = fmtInput(n / scaling.factor);
     });
-    scaling = null; resetButton.hidden = true; touch(); drawPreview(); toast('De schaling is hersteld.');
+    scaling = null; resetButton.hidden = true; touch(); drawPreview(); toast('De oude hoeveelheden zijn terug.');
   }, { kind: 'small', ico: 'restore' });
   resetButton.hidden = true;
 
@@ -205,14 +208,14 @@ export function editorView(bookId, recipeId, versionId) {
     for (const s of SIZES) if (portions[s] !== null && !(portions[s] > 0)) stop(own[s], `Vul bij ${SIZE_LABELS[s]} een gewicht boven 0 in, of laat het leeg.`);
     let oven = null;
     if (prepMode !== 'none') {
-      const custom = prepMode === 'custom';
-      oven = { label: custom ? tidy(prepName.value) : 'Oven', temp: temp.value.trim() ? parseNum(temp.value) : null, minutes: minutes.value.trim() ? parseNum(minutes.value) : null, text: prepNote.value.trim() };
-      if (oven.temp === null && oven.minutes === null && !oven.text) oven = null;
-      else {
-        if (custom && !oven.label) stop(prepName, 'Geef de bereiding een naam, bijvoorbeeld IJsmachine.');
-        if (oven.temp !== null && !(oven.temp >= (custom ? -100 : 1) && oven.temp <= 500)) stop(temp, custom ? 'Vul een temperatuur tussen -100 en 500 graden in.' : 'Vul een oventemperatuur tussen 1 en 500 graden in.');
-        if (oven.minutes !== null && !(oven.minutes > 0)) stop(minutes, 'Vul een tijd boven 0 in.');
+      const preset = blankRows(prepMode).map((r) => key(r.name));
+      const items = [];
+      for (const r of prep.rows()) {
+        if (r.value && !r.name) stop(r.nameEl, 'Vul in waar het om gaat, bijvoorbeeld Temperatuur.');
+        if (r.name && !r.value && !preset.includes(key(r.name))) stop(r.valueEl, `Vul bij ${r.name} een hoeveelheid of omschrijving in, of verwijder de regel.`);
+        if (r.value) items.push({ name: r.name, value: r.value });
       }
+      if (items.length) oven = { label: prepMode === 'custom' ? tidy(prepName.value) || 'Bereiding' : 'Oven', items };
     }
     if (catInput.value.trim()) addCat();
     const names = new Map(model.ingredientNames().map((n) => [key(n), n]));
@@ -265,12 +268,12 @@ export function editorView(bookId, recipeId, versionId) {
       help('Ingrediënten', 'Vul per regel een ingrediënt en een hoeveelheid in. Komma\'s mogen, bijvoorbeeld 2,5.',
         'Kies je een andere eenheid dan gram, dan vraagt de app eenmalig hoeveel gram dat is. Daarna rekent de app dit overal voor je om.',
         'Gebruik je een basis, vul dan alleen in wat erbij komt. Een negatieve hoeveelheid haalt iets van de basis af, bijvoorbeeld -100 suiker.'),
-      h('div', { class: 'row end' }, resetButton, button('Schalen', scaleRows, { kind: 'small', ico: 'scale' }))),
+      h('div', { class: 'row end' }, resetButton, button('Omrekenen', scaleRows, { kind: 'small', ico: 'scale' }))),
     !recipe.is_base && (book.use_base || v.base_recipe_id) && h('div', { class: 'cols' }, field('Basis', baseSelect, { hint: bases.length ? null : 'Er zijn nog geen basisrecepten in dit boek.' }), baseGramsField),
     rowsBox, button('Ingrediënt toevoegen', () => addRow(), { ico: 'plus' }), preview),
     h('section', { class: 'panel' }, h('div', { class: 'panel-head' }, h('h3', {}, 'Stappenplan'), help('Stappenplan', 'De stappen worden vanzelf genummerd. Versleep een stap aan de puntjes om de volgorde te veranderen.', 'Met Enter maak je een nieuwe stap. Je kunt ook een heel stappenplan plakken: elke regel wordt een stap.')),
       stepBox, button('Stap toevoegen', () => { const s = stepRow(); stepBox.append(s); s.querySelector('textarea').focus(); touch(); }, { ico: 'plus' })),
-    h('section', { class: 'panel' }, h('div', { class: 'panel-head' }, h('h3', {}, 'Bereiding en notities'), help('Bereiding', 'Kies Oven, Geen, of Eigen invulling met een eigen naam zoals IJsmachine, Koelkast of Pan.', 'De standaardkeuze stel je in bij het receptenboek.')), h('div', { class: 'stack' }, field('Bereiding', prepSelect), prepFields, field('Notities', notes))),
+    h('section', { class: 'panel' }, h('div', { class: 'panel-head' }, h('h3', {}, 'Bereiding en notities'), help('Bereiding', 'Kies Oven, Geen, of Eigen invulling met een eigen naam zoals IJsmachine, Koelkast of Pan.', 'Per regel vul je links in waar het om gaat, bijvoorbeeld Temperatuur, en rechts de hoeveelheid of omschrijving. Voeg zoveel regels toe als je wilt. Regels die je leeg laat, worden niet bewaard.', 'De standaardkeuze en standaardregels stel je in bij het receptenboek.')), h('div', { class: 'stack' }, field('Bereiding', prepSelect), prepFields, field('Notities', notes))),
     h('section', { class: 'panel' }, h('div', { class: 'panel-head' }, h('h3', {}, 'Eigen portiegroottes'), help('Eigen portiegroottes', 'Niet verplicht. Laat je dit leeg, dan gelden de maten van het receptenboek; die zie je grijs in de velden.', 'Vul je alleen Middel in, dan rekent de app klein en groot met de percentages van het boek.')),
       h('div', { class: 'cols three' }, SIZES.map((s) => field(SIZE_LABELS[s], suffix(own[s], 'g'))))),
     h('section', { class: 'panel' }, h('h3', {}, 'Beoordeling van deze versie'), starBox,

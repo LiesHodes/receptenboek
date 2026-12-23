@@ -2,7 +2,7 @@
   "id": "./",
   "name": "Receptenboek",
   "short_name": "Recepten",
-  "description": "Bewaar, schaal en deel je recepten. Werkt ook zonder internet.",
+  "description": "Je recepten bewaren, omrekenen en delen. Werkt ook zonder internet.",
   "lang": "nl",
   "start_url": "./",
   "scope": "./",

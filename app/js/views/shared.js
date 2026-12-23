@@ -1,6 +1,6 @@
 // Onderdelen die op meerdere schermen terugkomen: ingrediëntentabel, deelvenster, kopiëren.
-import { h, dialog, formDialog, field, input, select, button, choose, attempt, toast, go, confirm, icon } from '../ui.js';
-import { fmtG, rowSum, conversions } from '../domain.js';
+import { h, dialog, formDialog, field, input, select, button, iconButton, choose, attempt, toast, go, confirm, icon } from '../ui.js';
+import { fmtG, tidy, rowSum, conversions } from '../domain.js';
 import * as model from '../model.js';
 import * as store from '../store.js';
 import * as cloud from '../cloud.js';
@@ -120,4 +120,27 @@ export function suggestDialog(book) {
     await cloud.suggest(book.id, recipe.name, note.value.trim(), model.bundle({ recipeId: recipe.id }));
     toast(`${recipe.name} is voorgesteld aan ${owner}.`);
   } });
+}
+
+/** Regels voor de bereiding: waar het om gaat en (in een recept) wat daarbij hoort. */
+export function prepRows(items, { values = true, onchange = () => {} } = {}) {
+  const box = h('div', { class: 'prep-rows' });
+  const inputs = new WeakMap();
+  const add = (item = {}) => {
+    const name = input({ value: item.name || '', maxlength: 60, list: 'bereidingen', placeholder: values ? 'Waar gaat het om?' : 'Bijvoorbeeld Temperatuur', 'aria-label': 'Waar gaat het om' });
+    const value = values && input({ value: item.value || '', maxlength: 300, placeholder: 'Hoeveelheid of omschrijving', 'aria-label': 'Hoeveelheid of omschrijving' });
+    const row = h('div', { class: values ? 'prep-row' : 'prep-row names' }, name, value, iconButton('trash', 'Regel verwijderen', () => { row.remove(); onchange(); }));
+    inputs.set(row, { name, value });
+    box.append(row);
+    return name;
+  };
+  const set = (list) => { box.replaceChildren(); list.forEach(add); };
+  set(items);
+  return {
+    el: h('div', {}, values && h('div', { class: 'prep-row prep-head', 'aria-hidden': 'true' }, h('span', {}, 'Waar gaat het om'), h('span', {}, 'Hoeveelheid of omschrijving')), box,
+      h('datalist', { id: 'bereidingen' }, ['Temperatuur', 'Tijd', 'Stand', 'Rusttijd', 'Vorm', 'Toelichting'].map((x) => h('option', { value: x }))),
+      button('Regel toevoegen', () => { add().focus(); onchange(); }, { ico: 'plus', kind: 'small' })),
+    set,
+    rows: () => [...box.children].map((row) => { const { name, value } = inputs.get(row); return { nameEl: name, valueEl: value, name: tidy(name.value), value: value ? value.value.trim() : '' }; }),
+  };
 }

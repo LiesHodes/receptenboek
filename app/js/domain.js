@@ -10,9 +10,17 @@ export const DEFAULT_PORTIONS = { mode: 'percent', grams: { S: null, M: null, L:
 export const key = (s) => String(s ?? '').trim().replace(/\s+/g, ' ').toLocaleLowerCase('nl');
 
 /** Eerste letter een hoofdletter, de rest blijft staan zoals getypt (AH, J. de Boer). */
+// Na deze afkortingen begint geen nieuwe zin.
+const SHORT = /(^|[\s(])(min|max|ca|bijv|bv|evt|gr|st|nr|incl|excl|temp|resp|d\.w\.z|o\.a|m\.b\.v|i\.p\.v|t\/m|z\.o\.z)\.\s+$/i;
+/** Hoofdletter voor een net getypte letter als daar een zin begint; anders dezelfde letter. */
+export function sentenceCase(before, letter) {
+  const start = (s) => /(^|\n|[.!?]\s+)$/.test(s) && !SHORT.test(s);
+  const ij = letter === 'j' && before.endsWith('I') && start(before.slice(0, -1)); // ijs wordt IJs
+  return ij || start(before) ? letter.toLocaleUpperCase('nl') : letter;
+}
 export function tidy(s) {
   const t = String(s ?? '').trim().replace(/\s+/g, ' ');
-  if (/^ij/.test(t)) return `IJ${t.slice(2)}`; // ijs wordt IJs
+  if (/^ij/i.test(t)) return `IJ${t.slice(2)}`; // ijs wordt IJs
   return t ? t[0].toLocaleUpperCase('nl') + t.slice(1) : '';
 }
 

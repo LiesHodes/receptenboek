@@ -120,14 +120,14 @@ export function editorView(bookId, recipeId, versionId) {
     SIZES.forEach((s) => { own[s].placeholder = fmtG(portionGrams(s, { portions: book.portions, own: { ...o, [s]: null }, total: currentComp?.total || 0 })); });
   }
 
-  // ---------- schalen ----------
+  // ---------- omrekenen ----------
   async function scaleRows() {
     drawPreview();
     let mode = 'total'; const amount = number(); const error = h('p', { class: 'error-text', role: 'alert' });
     const ing = select(currentComp.rows.map((r) => r.name)); const box = h('div', { class: 'stack' });
     const hasBase = !recipe.is_base && currentComp.baseTotal > 0;
-    const factor = await dialog('Hoeveelheden schalen', (close) => {
-      const draw = () => fill(box, segmented('Schalen op', [['total', 'Totaal'], ['ingredient', 'Ingrediënt'], hasBase && ['base', 'Basis']].filter(Boolean), mode, (m) => { mode = m; draw(); }),
+    const factor = await dialog('Hoeveelheden omrekenen', (close) => {
+      const draw = () => fill(box, segmented('Omrekenen op', [['total', 'Totaal'], ['ingredient', 'Ingrediënt'], hasBase && ['base', 'Basis']].filter(Boolean), mode, (m) => { mode = m; draw(); }),
         mode === 'ingredient' && field('Ingrediënt', ing), field('Nieuwe hoeveelheid', suffix(amount, 'g')));
       draw();
       return h('form', { novalidate: true, onsubmit: (e) => {
@@ -135,7 +135,7 @@ export function editorView(bookId, recipeId, versionId) {
         const f = scaleFactor(currentComp, { mode, name: ing.value, grams: parseNum(amount.value) });
         if (f) close(f); else error.textContent = 'Vul een hoeveelheid boven 0 in.';
       } }, h('p', { class: 'hint' }, 'Rekent alle ingevulde hoeveelheden om. Zo leg je het recept vast in een andere maat.'), box, error,
-      h('div', { class: 'row end' }, button('Annuleren', () => close()), button('Schalen', null, { kind: 'primary', type: 'submit' })));
+      h('div', { class: 'row end' }, button('Annuleren', () => close()), button('Omrekenen', null, { kind: 'primary', type: 'submit' })));
     });
     if (!factor) return;
     const els = [...rows().map((r) => r.amount), ...(v.base_recipe_id ? [baseGrams] : [])];
@@ -146,9 +146,9 @@ export function editorView(bookId, recipeId, versionId) {
       return [el, { before, after: el.value }];
     })) };
     resetButton.hidden = false; touch(); drawPreview();
-    toast('De hoeveelheden zijn geschaald.');
+    toast('De hoeveelheden zijn omgerekend.');
   }
-  // Terug naar de hoeveelheden van vóór het schalen; wat daarna is getypt, rekent mee terug.
+  // Terug naar de hoeveelheden van vóór het omrekenen; wat daarna is getypt, rekent mee terug.
   let scaling = null;
   const resetButton = button('Herstellen', () => {
     [...rows().map((r) => r.amount), baseGrams].forEach((el) => {
@@ -156,7 +156,7 @@ export function editorView(bookId, recipeId, versionId) {
       if (saved && saved.after === el.value) el.value = saved.before;
       else if (Number.isFinite(n) && (saved || el !== baseGrams)) el.value = fmtInput(n / scaling.factor);
     });
-    scaling = null; resetButton.hidden = true; touch(); drawPreview(); toast('De schaling is hersteld.');
+    scaling = null; resetButton.hidden = true; touch(); drawPreview(); toast('De oude hoeveelheden zijn terug.');
   }, { kind: 'small', ico: 'restore' });
   resetButton.hidden = true;
 
@@ -268,7 +268,7 @@ export function editorView(bookId, recipeId, versionId) {
       help('Ingrediënten', 'Vul per regel een ingrediënt en een hoeveelheid in. Komma\'s mogen, bijvoorbeeld 2,5.',
         'Kies je een andere eenheid dan gram, dan vraagt de app eenmalig hoeveel gram dat is. Daarna rekent de app dit overal voor je om.',
         'Gebruik je een basis, vul dan alleen in wat erbij komt. Een negatieve hoeveelheid haalt iets van de basis af, bijvoorbeeld -100 suiker.'),
-      h('div', { class: 'row end' }, resetButton, button('Schalen', scaleRows, { kind: 'small', ico: 'scale' }))),
+      h('div', { class: 'row end' }, resetButton, button('Omrekenen', scaleRows, { kind: 'small', ico: 'scale' }))),
     !recipe.is_base && (book.use_base || v.base_recipe_id) && h('div', { class: 'cols' }, field('Basis', baseSelect, { hint: bases.length ? null : 'Er zijn nog geen basisrecepten in dit boek.' }), baseGramsField),
     rowsBox, button('Ingrediënt toevoegen', () => addRow(), { ico: 'plus' }), preview),
     h('section', { class: 'panel' }, h('div', { class: 'panel-head' }, h('h3', {}, 'Stappenplan'), help('Stappenplan', 'De stappen worden vanzelf genummerd. Versleep een stap aan de puntjes om de volgorde te veranderen.', 'Met Enter maak je een nieuwe stap. Je kunt ook een heel stappenplan plakken: elke regel wordt een stap.')),

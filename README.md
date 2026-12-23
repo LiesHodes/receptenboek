@@ -1,6 +1,6 @@
 # Receptenboek
 
-Een installeerbare app (PWA) om recepten te bewaren, te schalen en te delen. Werkt op iPhone, iPad, Mac, Android en Windows, ook zonder internet.
+Een installeerbare app (PWA) om recepten te bewaren, om te rekenen en te delen. Werkt op iPhone, iPad, Mac, Android en Windows, ook zonder internet.
 
 - **[Installeren en instellen](docs/INSTALLATIE.md)**: online zetten, Supabase koppelen en de app op elk apparaat installeren.
 - **[Hoe het werkt](docs/ARCHITECTUUR.md)**: opbouw, database, beveiliging en delen.

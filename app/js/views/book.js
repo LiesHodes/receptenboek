@@ -49,8 +49,8 @@ function advancedDialog(comp, isBase, current) {
   const ing = select(comp.rows.map((r) => r.name), current?.name || comp.rows[0]?.name);
   const box = h('div', { class: 'stack' }); const error = h('p', { class: 'error-text', role: 'alert' });
   const canBase = !isBase && comp.baseTotal > 0;
-  return dialog('Geavanceerd schalen', (close) => {
-    const draw = () => fill(box, segmented('Schalen op', [['total', 'Totaal'], ['ingredient', 'Ingrediënt'], canBase && ['base', 'Basis']].filter(Boolean), mode, (v) => { mode = v; draw(); }),
+  return dialog('Geavanceerd omrekenen', (close) => {
+    const draw = () => fill(box, segmented('Omrekenen op', [['total', 'Totaal'], ['ingredient', 'Ingrediënt'], canBase && ['base', 'Basis']].filter(Boolean), mode, (v) => { mode = v; draw(); }),
       mode === 'ingredient' && field('Ingrediënt', ing),
       field(mode === 'total' ? 'Gewenst totaalgewicht' : mode === 'base' ? 'Hoeveelheid basis die je hebt' : 'Hoeveelheid van dit ingrediënt', suffix(amount, 'g')));
     draw();
@@ -58,10 +58,10 @@ function advancedDialog(comp, isBase, current) {
       e.preventDefault();
       const scale = { mode, grams: parseNum(amount.value), name: ing.value };
       if (!(scale.grams > 0)) { error.textContent = 'Vul een hoeveelheid boven 0 in.'; amount.focus(); return; }
-      if (!scaleFactor(comp, scale)) { error.textContent = 'Op dit ingrediënt kan niet geschaald worden.'; return; }
+      if (!scaleFactor(comp, scale)) { error.textContent = 'Op dit ingrediënt kan niet worden omgerekend.'; return; }
       close(scale);
-    } }, h('p', { class: 'hint' }, 'Schaal het recept naar een totaalgewicht, of naar wat je van één ingrediënt in huis hebt. Dit vervangt de gekozen portie.'), box, error,
-    h('div', { class: 'row end' }, button('Annuleren', () => close()), button('Schalen', null, { kind: 'primary', type: 'submit' })));
+    } }, h('p', { class: 'hint' }, 'Reken het recept om naar een totaalgewicht, of naar wat je van één ingrediënt in huis hebt. Dit vervangt de gekozen portie.'), box, error,
+    h('div', { class: 'row end' }, button('Annuleren', () => close()), button('Omrekenen', null, { kind: 'primary', type: 'submit' })));
   });
 }
 
@@ -121,8 +121,8 @@ export function recipePane(recipe, book, redraw) {
         scaled && button('Herstellen', () => set({ advanced: null, size: 'M', count: 1 }), { ico: 'restore' }),
         help('Portiegrootte', 'Kies klein, middel of groot en het aantal porties. De tabel rekent direct mee.',
           { recept: 'De maten van dit recept zijn in het recept zelf ingevuld.', boek: 'De maten van dit recept zijn de vaste maten van het receptenboek.', percentage: 'Middel is het recept zoals het is ingevoerd. Klein en groot worden met een percentage berekend.' }[source],
-          'Bij Geavanceerd schaal je op totaalgewicht, op één ingrediënt of op de hoeveelheid basis. Met Herstellen ga je terug naar één portie middel.')),
-      st.advanced && h('p', { class: 'chip-line' }, h('span', { class: 'chip' }, describe[st.advanced.mode](st.advanced), iconButton('close', 'Schaling opheffen', () => set({ advanced: null }))))),
+          'Bij Geavanceerd reken je om op totaalgewicht, op één ingrediënt of op de hoeveelheid basis. Met Herstellen ga je terug naar één portie middel.')),
+      st.advanced && h('p', { class: 'chip-line' }, h('span', { class: 'chip' }, describe[st.advanced.mode](st.advanced), iconButton('close', 'Omrekening opheffen', () => set({ advanced: null }))))),
     h('header', { class: 'recipe-head' },
       h('div', {}, h('h2', {}, recipe.name), h('p', { class: 'meta' }, recipe.is_base && h('span', { class: 'chip' }, 'Basisrecept'), (recipe.categories || []).map((c) => h('span', { class: 'chip' }, c)))),
       menuButton(`Opties voor ${recipe.name}`, () => actions)),

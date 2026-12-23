@@ -1,7 +1,7 @@
 // Bewerkingen op receptenboeken: alles wat meer is dan één rij lezen of schrijven.
 import * as store from './store.js';
 import {
-  key, tidy, sortVersions, bestVersion, compose, uniqueNames, DEFAULT_PORTIONS, unitMap, prepLine,
+  key, tidy, sortVersions, bestVersion, compose, uniqueNames, DEFAULT_PORTIONS, unitMap, prepLine, prepItems,
 } from './domain.js';
 
 export const newId = () => crypto.randomUUID();
@@ -57,7 +57,7 @@ export const usersOfBase = (recipeId) => {
 // ---------- boeken ----------
 export const emptyBook = () => ({
   id: newId(), owner: store.me(), name: '', description: '', info: '', use_base: false, color: 'petrol',
-  portions: structuredClone(DEFAULT_PORTIONS), prep: { mode: 'oven', label: '' }, categories: [], archived_at: null, created_at: now(),
+  portions: structuredClone(DEFAULT_PORTIONS), prep: { mode: 'oven', label: '', items: ['Temperatuur', 'Tijd'] }, categories: [], archived_at: null, created_at: now(),
 });
 export const put = (table, row) => store.write([{ table, row }]);
 export const archive = (table, row) => put(table, { ...row, archived_at: now() });
@@ -259,7 +259,8 @@ export function cleanBundle(data) {
     ingredients: list(v.ingredients).slice(0, 200).filter((i) => i && tidy(text(i.name, 120)) && num(i.grams) != null)
       .map((i) => ({ name: tidy(text(i.name, 120)), grams: i.grams, ...(text(i.unit, 20) && { unit: text(i.unit, 20) }) })),
     steps: list(v.steps).slice(0, 200).map((s) => text(s, 2000)).filter(Boolean), notes: text(v.notes, 20000), rating: 0,
-    oven: v.oven ? { label: text(v.oven.label, 40), temp: num(v.oven.temp), minutes: pos(v.oven.minutes), text: text(v.oven.text, 300) } : null,
+    oven: v.oven ? { label: text(v.oven.label, 40), items: prepItems(Array.isArray(v.oven.items) ? v.oven : { temp: num(v.oven.temp), minutes: pos(v.oven.minutes), text: text(v.oven.text, 300) })
+      .slice(0, 50).map((i) => ({ name: tidy(text(i.name, 60)), value: text(i.value, 300) })).filter((i) => i.name && i.value) } : null,
     portions: v.portions ? { S: pos(v.portions.S), M: pos(v.portions.M), L: pos(v.portions.L) } : null,
   }));
   const units = list(data?.units).slice(0, 200).filter((u) => u && text(u.ingredient, 120) && text(u.unit, 20) && pos(u.grams))

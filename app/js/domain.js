@@ -288,10 +288,20 @@ export function listText(items) {
   return out.join('\n');
 }
 // ---------- bereiding (oven of eigen invulling) ----------
-/** o: {label, temp, minutes, text}; zonder label is het een oven. */
+/** o: {label, items: [{name, value}]}. Zonder label is het een oven; eerder opgeslagen temp/minutes/text worden regels. */
 export const prepLabel = (o) => tidy(o?.label) || 'Oven';
 export const isOven = (o) => key(prepLabel(o)) === 'oven';
-export const prepText = (o) => (o ? [o.temp != null && `${fmtInput(o.temp)} °C`, o.minutes && `${fmtInput(o.minutes)} min`, o.text].filter(Boolean).join(', ') : '');
+export function prepItems(o) {
+  if (Array.isArray(o?.items)) return o.items.filter((i) => i?.value);
+  return [
+    o?.temp != null && { name: 'Temperatuur', value: `${fmtInput(o.temp)} °C` },
+    o?.minutes && { name: 'Tijd', value: `${fmtInput(o.minutes)} min` },
+    o?.text && { name: 'Toelichting', value: o.text },
+  ].filter(Boolean);
+}
+/** Regels waarmee een nieuw recept begint: die van het boek, anders temperatuur en tijd voor de oven. */
+export const prepDefaults = (mode, prep = null) => (mode === (prep?.mode || 'oven') && prep?.items?.length ? prep.items : mode === 'oven' ? ['Temperatuur', 'Tijd'] : ['']);
+export const prepText = (o) => prepItems(o).map((i) => `${i.name} ${i.value}`).join(', ');
 export const prepLine = (o) => (prepText(o) ? `${prepLabel(o)}: ${prepText(o)}` : '');
 /** Eén tabel (basis / recept / som) over meerdere samenstellingen heen. */
 export function mergeComps(comps) {

@@ -1,10 +1,10 @@
 // P3/P4: overzicht van receptenboeken. P5/P6: boek aanmaken en bewerken.
 import { h, button, iconButton, menuButton, go, toast, field, input, number, suffix, textarea, select, toggle, segmented, help, empty, icon, fill, attempt } from '../ui.js';
-import { DEFAULT_PORTIONS, SIZE_LABELS, fmtInput, parseNum, tidy, key } from '../domain.js';
+import { DEFAULT_PORTIONS, SIZE_LABELS, fmtInput, parseNum, tidy, key, prepDefaults } from '../domain.js';
 import * as model from '../model.js';
 import * as store from '../store.js';
 import * as cloud from '../cloud.js';
-import { shareDialog, suggestDialog, copyToMine, archiveItem, removeBook } from './shared.js';
+import { shareDialog, suggestDialog, prepRows, copyToMine, archiveItem, removeBook } from './shared.js';
 
 const plural = (n) => `${n} ${n === 1 ? 'recept' : 'recepten'}`;
 
@@ -74,9 +74,17 @@ export function bookEditView(id) {
   drawSizes();
   const prep = { mode: 'oven', label: '', ...b.prep };
   const prepName = input({ value: prep.label, maxlength: 40, placeholder: 'Bijvoorbeeld IJsmachine of Koelkast' });
-  const prepField = field('Naam van de bereiding', prepName);
-  prepField.hidden = prep.mode !== 'custom';
-  const prepSelect = select([['oven', 'Oven'], ['custom', 'Eigen invulling'], ['none', 'Geen']], prep.mode, (v) => { prep.mode = v; prepField.hidden = v !== 'custom'; guard.dirty = true; });
+  const prepNames = (mode) => prepDefaults(mode, b.prep).map((n) => ({ name: n }));
+  const prepList = prepRows(prepNames(prep.mode), { values: false, onchange: () => { guard.dirty = true; } });
+  const prepNameField = field('Naam van de bereiding', prepName);
+  const prepFields = h('div', { class: 'stack' }, prepNameField, h('div', { class: 'field' }, h('span', { class: 'label' }, 'Standaardregels'), h('small', { class: 'hint' }, 'Hiermee begint elk nieuw recept, bijvoorbeeld Temperatuur of Draaitijd. De waarde vul je in het recept in.'), prepList.el));
+  const drawPrep = () => { prepFields.hidden = prep.mode === 'none'; prepNameField.hidden = prep.mode !== 'custom'; };
+  const prepSelect = select([['oven', 'Oven'], ['custom', 'Eigen invulling'], ['none', 'Geen']], prep.mode, (v) => {
+    const now = prepList.rows().map((r) => r.name).join('|');
+    if (v !== 'none' && ['', prepDefaults('oven').join('|')].includes(now)) prepList.set(prepNames(v)); // nog niets zelf ingevuld
+    prep.mode = v; drawPrep(); guard.dirty = true;
+  });
+  drawPrep();
   const colorRow = h('div', { class: 'swatches', role: 'radiogroup', 'aria-label': 'Kleur' });
   const drawColors = () => fill(colorRow, COLORS.map(([v, l]) => h('button', { type: 'button', role: 'radio', 'aria-checked': String(b.color === v), 'aria-label': l, title: l, class: `swatch c-${v}`, onclick: () => { b.color = v; guard.dirty = true; drawColors(); } }, b.color === v && icon('check'))));
   drawColors();
@@ -110,7 +118,7 @@ export function bookEditView(id) {
       p.pct = { S: s, L: l };
     }
     prep.label = tidy(prepName.value);
-    if (prep.mode === 'custom' && !prep.label) return problem(prepName, 'Geef de bereiding een naam, bijvoorbeeld IJsmachine.');
+    prep.items = [...new Map(prepList.rows().filter((r) => r.name).map((r) => [key(r.name), r.name])).values()];
     guard.dirty = false;
     await attempt(() => model.put('books', { ...b, name: title, description: description.value.trim(), info: info.value.trim(), portions: p, prep, categories: store.get('books', b.id)?.categories || b.categories }), isNew ? 'Het receptenboek is aangemaakt.' : 'De wijzigingen zijn opgeslagen.');
     return go(isNew ? `boek/${b.id}` : 'boeken');
@@ -124,7 +132,7 @@ export function bookEditView(id) {
           'Percentages: klein en groot worden berekend vanuit het recept zelf. Handig voor patisserie, waar elk recept een andere maat heeft.',
           'In elk recept kun je daarnaast eigen portiegroottes invullen. Die gaan altijd voor.')),
       (() => { const box = h('div'); const draw = () => fill(box, segmented('Soort portiegrootte', [['fixed', 'Vaste grootte'], ['percent', 'Percentage']], p.mode, (v) => { p.mode = v; guard.dirty = true; draw(); drawSizes(); })); draw(); return box; })(), sizes),
-      field('Bereiding', prepSelect, { help: help('Bereiding', 'Niet alles gaat in de oven. Kies hier wat in dit boek gebruikelijk is. Nieuwe recepten beginnen met deze keuze.', 'Bij eigen invulling geef je zelf een naam, bijvoorbeeld IJsmachine, Koelkast of Pan. Per recept kun je altijd iets anders kiezen.') }), prepField,
+      field('Bereiding', prepSelect, { help: help('Bereiding', 'Niet alles gaat in de oven. Kies hier wat in dit boek gebruikelijk is. Nieuwe recepten beginnen met deze keuze.', 'Bij eigen invulling geef je zelf een naam, bijvoorbeeld IJsmachine, Koelkast of Pan. Per recept kun je altijd iets anders kiezen.') }), prepFields,
       field('Algemene informatie', info, { hint: 'Werkwijzen en aandachtspunten die voor het hele boek gelden.' }), error,
       h('div', { class: 'row end' }, button('Annuleren', () => go('boeken')), button('Opslaan', null, { kind: 'primary', type: 'submit' }))) };
 }

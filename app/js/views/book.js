@@ -1,6 +1,6 @@
 // P15: één receptenboek met receptkeuze, porties, tabel, oven, stappenplan en notities.
 import { h, button, iconButton, menuButton, go, toast, dialog, field, input, number, suffix, select, segmented, help, stars, empty, icon, fill, copyText, attempt } from '../ui.js';
-import { SIZES, SIZE_LABELS, portionGrams, portionSource, scaleFactor, scaleComp, fmtG, fmtInput, fmtDate, parseNum, filterRecipes, uniqueNames, recipeText, prepLabel, prepText, prepLine, isOven, key } from '../domain.js';
+import { SIZES, SIZE_LABELS, portionGrams, portionSource, scaleFactor, scaleComp, fmtG, fmtInput, fmtDate, parseNum, filterRecipes, uniqueNames, recipeText, prepLabel, prepItems, prepLine, isOven, key } from '../domain.js';
 import * as model from '../model.js';
 import * as store from '../store.js';
 import { ingredientTable, shareDialog, suggestDialog, copyToMine, archiveItem, removeRecipe, note } from './shared.js';
@@ -110,7 +110,7 @@ export function recipePane(recipe, book, redraw) {
     { ico: 'list', label: 'Toevoegen aan lijst', run: addToList },
     { ico: 'copy', label: 'Kopiëren naar mijn boeken', run: () => copyToMine({ recipe }) },
   ];
-  const prep = prepText(version.oven);
+  const prep = prepItems(version.oven);
   const scaled = st.advanced || st.size !== 'M' || st.count !== 1;
 
   return h('div', { class: 'recipe' },
@@ -138,7 +138,7 @@ export function recipePane(recipe, book, redraw) {
     version.base_recipe_id && !base && note('De basis van dit recept is niet beschikbaar. De tabel toont alleen het recept zelf.'),
     ingredientTable(comp),
     h('div', { class: 'row' }, button('Toevoegen aan lijst', addToList, { ico: 'list' }), button('Kopieer als tekst', () => copyText(recipeText({ name: recipe.name, number: index + 1, count: versions.length, comp, oven: prepLine(version.oven), steps: version.steps, notes: version.notes })), { ico: 'copy' })),
-    prep && h('p', { class: 'oven' }, icon(isOven(version.oven) ? 'oven' : 'clock'), h('strong', {}, prepLabel(version.oven)), h('span', {}, prep)),
+    prep.length > 0 && h('section', { class: 'panel prep' }, h('h3', {}, icon(isOven(version.oven) ? 'oven' : 'clock'), prepLabel(version.oven)), h('dl', {}, prep.map((i) => [h('dt', {}, i.name), h('dd', {}, i.value)]))),
     version.steps.length > 0 && h('section', { class: 'panel' }, h('h3', {}, 'Stappenplan'), h('ol', { class: 'steps' }, version.steps.map((s) => h('li', {}, s)))),
     version.notes && h('section', { class: 'panel' }, h('h3', {}, 'Notities'), h('p', { class: 'pre' }, version.notes)),
     base?.version.notes && h('section', { class: 'panel quiet' }, h('h3', {}, `Notities bij basis ${base.name}`), h('p', { class: 'pre' }, base.version.notes)));

@@ -89,7 +89,7 @@ function showLogin() {
   fill(app, authScreen(async () => {
     const user = cloud.account();
     await start(user.id);
-    await cloud.sync(); render();
+    await cloud.sync(); refresh(); // laat een intussen geopend formulier staan
     await offerLocal();
   }));
 }

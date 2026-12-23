@@ -189,7 +189,11 @@ export function editorView(bookId, recipeId, versionId) {
   // ---------- opslaan ----------
   const error = h('p', { class: 'error-text', role: 'alert' });
   function collect() {
-    const stop = (el, text) => { el?.focus(); const e = new Error(text); throw e; };
+    const stop = (el, text) => {
+      // De balk kan achter het toetsenbord zitten: toon de melding ook bij het veld.
+      if (el && matchMedia('(pointer: coarse)').matches) (el.closest('.field, .prep-row, .ing-row') || el).append(h('p', { class: 'error-text field-error' }, text));
+      el?.focus(); throw new Error(text);
+    };
     const title = tidy(name.value);
     if (!title) stop(name, 'Vul een naam in.');
     drawPreview();
@@ -228,7 +232,7 @@ export function editorView(bookId, recipeId, versionId) {
       unitRows: kept.filter((r) => r.unit.value !== 'gram').map((r) => ({ ingredient: r.name.value, unit: r.unit.value, grams: parseNum(r.factor.value) })) };
   }
   async function save(e) {
-    e.preventDefault(); error.textContent = '';
+    e.preventDefault(); error.textContent = ''; e.currentTarget.querySelectorAll('.field-error').forEach((x) => x.remove());
     let data;
     try { data = collect(); } catch (x) { error.textContent = x.message; return; }
     const same = model.findRecipe(bookId, data.title, recipe.is_base);

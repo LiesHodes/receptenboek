@@ -1,5 +1,5 @@
 // Start van de app: configuratie, inloggen, navigatie en installatie.
-import { h, icon, iconButton, fill, go, toast, confirm, button } from './ui.js';
+import { h, icon, iconButton, fill, go, toast, confirm, button, watchKeyboard } from './ui.js';
 import * as store from './store.js';
 import * as model from './model.js';
 import * as cloud from './cloud.js';
@@ -122,6 +122,7 @@ async function boot() {
   let config = {};
   try { config = await (await fetch('./config.json')).json(); } catch { /* zonder configuratie werkt de app lokaal */ }
   store.subscribe(refresh);
+  watchKeyboard();
   addEventListener('hashchange', onHash);
   addEventListener('hertekenen', () => { if (started) render({ keep: true }); });
   addEventListener('focusout', () => setTimeout(() => { if (stale) refresh(); }, 50));

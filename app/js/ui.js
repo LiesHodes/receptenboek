@@ -154,6 +154,24 @@ document.addEventListener('input', (e) => {
   }
   erased = !!e.inputType?.startsWith('delete');
 }, true);
+/** Telefoon: zolang het toetsenbord open is, blijft de opslaanbalk onder aan het formulier in plaats van boven het toetsenbord. */
+export function watchKeyboard() {
+  const vv = window.visualViewport;
+  if (!vv || !matchMedia('(pointer: coarse)').matches) return;
+  const typing = () => document.activeElement?.matches('textarea, input:not([type=checkbox], [type=range], [type=date], [type=file])');
+  const height = () => vv.height * vv.scale; // ook juist als er is ingezoomd
+  const set = (on) => document.body.classList.toggle('keyboard', on);
+  let full = height(); let width = innerWidth; let timer;
+  const check = () => {
+    if (innerWidth !== width) { width = innerWidth; full = Math.max(innerHeight, height()); } // gedraaid
+    full = Math.max(full, height());
+    set(typing() && full - height() > 120);
+  };
+  const later = () => { clearTimeout(timer); timer = setTimeout(check, 700); }; // na de animatie, of als er geen toetsenbord komt
+  vv.addEventListener('resize', later);
+  document.addEventListener('focusin', () => { if (typing()) { set(true); later(); } });
+  document.addEventListener('focusout', later);
+}
 /** Wachtwoordveld met een oogje. Geeft {input, el} terug. */
 export function password(props = {}) {
   const el = input({ type: 'password', ...props });

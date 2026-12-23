@@ -26,22 +26,22 @@ const main = h('main', { id: 'main', tabindex: -1 });
 const openMenu = (open) => { document.body.classList.toggle('menu-open', open); };
 
 function drawMenu() {
-  const item = (id, ico, label, badge) => h('a', { href: `#/${id}`, 'aria-current': view?.nav === id ? 'page' : null, onclick: () => openMenu(false) }, icon(ico), h('span', {}, label), badge > 0 && h('span', { class: 'badge alert' }, badge));
+  const item = (id, ico, label, badge, alert = true) => h('a', { href: `#/${id}`, 'aria-current': view?.nav === id ? 'page' : null, onclick: () => openMenu(false) }, icon(ico), h('span', {}, label), badge > 0 && h('span', { class: alert ? 'badge alert' : 'badge' }, badge));
   const user = cloud.account();
   const status = { busy: 'Bezig met opslaan ...', offline: 'Offline. Wijzigingen worden later verstuurd.', error: 'Synchroniseren lukt niet.', idle: 'Alles is opgeslagen in je account.' }[cloud.syncStatus()];
   fill(drawer, h('div', { class: 'drawer-head' }, h('img', { src: './icons/icon.svg', alt: '', width: 36, height: 36 }), h('strong', {}, 'Receptenboek'), iconButton('close', 'Menu sluiten', () => openMenu(false), { class: 'only-narrow' })),
-    item('boeken', 'book', 'Receptenboeken'), item('lijst', 'list', 'Lijst', 0), item('categorieen', 'tag', 'Categorieën'), item('archief', 'archive', 'Archief'), item('meldingen', 'bell', 'Meldingen', model.badge()), item('eenheden', 'scale', 'Eenheden'), item('gegevens', 'transfer', 'Importeren en back-up'),
+    item('boeken', 'book', 'Receptenboeken'), item('lijst', 'list', 'Lijst', model.list().length, false), item('categorieen', 'tag', 'Categorieën'), item('archief', 'archive', 'Archief'), item('meldingen', 'bell', 'Meldingen', model.badge()), item('eenheden', 'scale', 'Eenheden'), item('gegevens', 'transfer', 'Back-up'),
     h('div', { class: 'spacer' }),
     installEvent && h('button', { type: 'button', onclick: async () => { installEvent.prompt(); await installEvent.userChoice; installEvent = null; drawMenu(); } }, icon('plus'), h('span', {}, 'App installeren')),
     h('p', { class: `sync ${user ? cloud.syncStatus() : ''}` }, user ? status : 'Alleen op dit apparaat'),
     item('account', 'user', user ? user.username : 'Account'), user && h('button', { type: 'button', onclick: () => signOut() }, icon('logout'), h('span', {}, 'Uitloggen')));
 }
 function drawBar() {
-  const n = model.badge(); const listCount = model.list().length;
+  const n = model.badge();
   fill(bar, h('div', { class: 'bar-start' }, h('div', { class: 'with-badge only-narrow' }, iconButton('menu', n ? `Menu, ${n} meldingen` : 'Menu', () => openMenu(true)), n > 0 && h('span', { class: 'badge alert' }, n)),
     view.back && iconButton('back', 'Terug', () => go(view.back))),
   h('div', { class: 'bar-title' }, h('h1', {}, view.title), view.subtitle && h('small', {}, view.subtitle)),
-  h('div', { class: 'bar-end' }, view.actions, view.nav !== 'lijst' && listCount > 0 && h('a', { class: 'icon-btn with-badge', href: '#/lijst', 'aria-label': `Lijst, ${listCount} recepten`, title: 'Lijst' }, icon('list'), h('span', { class: 'badge' }, listCount))));
+  h('div', { class: 'bar-end' }, view.actions));
 }
 function render({ keep = false } = {}) {
   const [name, ...args] = location.hash.replace(/^#\/?/, '').split('/').map(decodeURIComponent);

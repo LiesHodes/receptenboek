@@ -25,6 +25,8 @@ create table if not exists public.books (
   archived_at timestamptz,
   created_at timestamptz not null default now()
 );
+-- Standaardbereiding van het boek: {mode: oven | custom | none, label}
+alter table public.books add column if not exists prep jsonb;
 create index if not exists books_owner_idx on public.books (owner);
 
 create table if not exists public.recipes (
@@ -119,6 +121,22 @@ create index if not exists shares_owner_idx on public.shares (owner);
 create index if not exists shares_book_idx on public.shares (book_id);
 create index if not exists shares_recipe_idx on public.shares (recipe_id);
 
+-- Een eigen recept voorstellen aan de eigenaar van een gedeeld boek. 'data' is een momentopname.
+create table if not exists public.suggestions (
+  id uuid primary key default gen_random_uuid(),
+  book_id uuid not null references public.books (id) on delete cascade,
+  owner uuid not null references public.profiles (id) on delete cascade,
+  sender uuid not null references public.profiles (id) on delete cascade,
+  title text not null check (length(title) between 1 and 120),
+  note text not null default '' check (length(note) <= 300),
+  data jsonb not null check (jsonb_typeof(data) = 'object'),
+  status text not null default 'pending' check (status in ('pending', 'accepted', 'declined')),
+  created_at timestamptz not null default now()
+);
+create index if not exists suggestions_owner_idx on public.suggestions (owner);
+create index if not exists suggestions_sender_idx on public.suggestions (sender);
+create index if not exists suggestions_book_idx on public.suggestions (book_id);
+
 -- Alleen toegankelijk via functies hieronder (RLS aan, geen policies).
 create table if not exists public.app_heartbeat (
   id int primary key default 1 check (id = 1),
@@ -177,7 +195,8 @@ $$;
 create or replace function public.knows(u uuid) returns boolean
 language sql stable security definer set search_path = '' as $$
   select exists (select 1 from public.friendships f where (f.requester, f.addressee) in ((u, (select auth.uid())), ((select auth.uid()), u)))
-      or exists (select 1 from public.shares s where (s.owner, s.recipient) in ((u, (select auth.uid())), ((select auth.uid()), u)));
+      or exists (select 1 from public.shares s where (s.owner, s.recipient) in ((u, (select auth.uid())), ((select auth.uid()), u)))
+      or exists (select 1 from public.suggestions g where (g.owner, g.sender) in ((u, (select auth.uid())), ((select auth.uid()), u)));
 $$;
 
 -- ===================== ROW LEVEL SECURITY =====================
@@ -189,6 +208,7 @@ alter table public.units enable row level security;
 alter table public.list_items enable row level security;
 alter table public.friendships enable row level security;
 alter table public.shares enable row level security;
+alter table public.suggestions enable row level security;
 alter table public.app_heartbeat enable row level security;
 alter table public.login_attempts enable row level security;
 
@@ -270,6 +290,13 @@ create policy "eigen gedeelde items" on public.shares for select to authenticate
 drop policy if exists "delen beëindigen" on public.shares;
 create policy "delen beëindigen" on public.shares for delete to authenticated
   using ((select auth.uid()) in (owner, recipient));
+
+drop policy if exists "eigen voorstellen" on public.suggestions;
+create policy "eigen voorstellen" on public.suggestions for select to authenticated
+  using ((select auth.uid()) in (owner, sender));
+drop policy if exists "voorstel verwijderen" on public.suggestions;
+create policy "voorstel verwijderen" on public.suggestions for delete to authenticated
+  using ((select auth.uid()) in (owner, sender));
 
 -- ===================== ACCOUNTS =====================
 create or replace function public.handle_new_user() returns trigger
@@ -369,6 +396,29 @@ language sql security definer set search_path = '' as $$
   update public.shares set status = 'accepted' where id = share and recipient = auth.uid();
 $$;
 
+create or replace function public.suggest_recipe(book uuid, title text, note text, data jsonb) returns void
+language plpgsql security definer set search_path = '' as $$
+declare me uuid := auth.uid(); boss uuid;
+begin
+  if me is null then raise exception 'Niet ingelogd.'; end if;
+  if not public.can_read_book(book) then raise exception 'Dit receptenboek is niet meer met je gedeeld.'; end if;
+  if length(data::text) > 300000 then raise exception 'Dit recept is te groot om voor te stellen.'; end if;
+  if (select count(*) from public.suggestions g where g.sender = me and g.book_id = book and g.status = 'pending') >= 20 then
+    raise exception 'Er staan al 20 voorstellen open voor dit boek.';
+  end if;
+  select k.owner into boss from public.books k where k.id = book;
+  insert into public.suggestions (book_id, owner, sender, title, note, data) values (book, boss, me, title, coalesce(note, ''), data);
+end $$;
+
+-- Na het antwoord is de momentopname niet meer nodig.
+create or replace function public.answer_suggestion(suggestion uuid, accept boolean) returns boolean
+language plpgsql security definer set search_path = '' as $$
+begin
+  update public.suggestions set status = case when accept then 'accepted' else 'declined' end, data = '{}'
+    where id = suggestion and owner = auth.uid() and status = 'pending';
+  return found;
+end $$;
+
 -- ===================== KEEP-ALIVE =====================
 create or replace function public.keep_alive() returns timestamptz
 language sql security definer set search_path = '' as $$
@@ -378,24 +428,25 @@ $$;
 -- ===================== RECHTEN =====================
 -- Bezoekers zonder account (anon) mogen geen enkele tabel lezen of schrijven.
 revoke all on public.profiles, public.books, public.recipes, public.recipe_versions, public.units, public.list_items,
-  public.friendships, public.shares, public.app_heartbeat, public.login_attempts from public, anon, authenticated;
+  public.friendships, public.shares, public.suggestions, public.app_heartbeat, public.login_attempts from public, anon, authenticated;
 grant usage on schema public to anon, authenticated;
 grant select on public.profiles to authenticated;
 grant update (username) on public.profiles to authenticated;
 grant select, insert, update, delete on public.books, public.recipes, public.recipe_versions, public.units, public.list_items to authenticated;
-grant select, delete on public.friendships, public.shares to authenticated;
+grant select, delete on public.friendships, public.shares, public.suggestions to authenticated;
 
 revoke execute on function
   public.can_read_book(uuid), public.recipe_shared(uuid), public.can_read_recipe(uuid), public.owns_book(uuid),
   public.owns_recipe(uuid), public.shares_with_me(uuid), public.knows(uuid), public.handle_new_user(),
   public.username_available(text), public.resolve_login(text, text), public.delete_account(), public.find_user(text),
   public.send_friend_request(text), public.accept_friend(uuid), public.share_item(text, uuid, uuid),
-  public.accept_share(uuid), public.keep_alive()
+  public.accept_share(uuid), public.suggest_recipe(uuid, text, text, jsonb), public.answer_suggestion(uuid, boolean), public.keep_alive()
   from public, anon, authenticated;
 grant execute on function public.username_available(text), public.resolve_login(text, text), public.keep_alive() to anon, authenticated;
 grant execute on function
   public.can_read_book(uuid), public.can_read_recipe(uuid), public.owns_book(uuid), public.owns_recipe(uuid),
   public.shares_with_me(uuid), public.knows(uuid), public.delete_account(), public.send_friend_request(text),
-  public.accept_friend(uuid), public.share_item(text, uuid, uuid), public.accept_share(uuid) to authenticated;
+  public.accept_friend(uuid), public.share_item(text, uuid, uuid), public.accept_share(uuid),
+  public.suggest_recipe(uuid, text, text, jsonb), public.answer_suggestion(uuid, boolean) to authenticated;
 
 notify pgrst, 'reload schema';

@@ -1,10 +1,10 @@
 // P3/P4: overzicht van receptenboeken. P5/P6: boek aanmaken en bewerken.
-import { h, button, iconButton, menuButton, go, toast, field, input, number, suffix, textarea, toggle, segmented, help, empty, icon, fill, attempt } from '../ui.js';
+import { h, button, iconButton, menuButton, go, toast, field, input, number, suffix, textarea, select, toggle, segmented, help, empty, icon, fill, attempt } from '../ui.js';
 import { DEFAULT_PORTIONS, SIZE_LABELS, fmtInput, parseNum, tidy, key } from '../domain.js';
 import * as model from '../model.js';
 import * as store from '../store.js';
 import * as cloud from '../cloud.js';
-import { shareDialog, copyToMine, archiveItem, removeBook } from './shared.js';
+import { shareDialog, suggestDialog, copyToMine, archiveItem, removeBook } from './shared.js';
 
 const plural = (n) => `${n} ${n === 1 ? 'recept' : 'recepten'}`;
 
@@ -23,8 +23,8 @@ export function booksView() {
   const stop = (s) => ({ ico: 'close', label: 'Niet meer volgen', danger: true, run: () => attempt(() => cloud.removeShare(s.id), 'Dit item staat niet meer in je overzicht.') });
   const body = [];
   if (!own.length && !shared.length) {
-    body.push(empty('book', 'Begin met je eerste receptenboek', 'Maak een leeg boek, of haal je bestaande recepten uit de Excel-bestanden van de oude app.',
-      button('Nieuw receptenboek', () => go('boek-bewerken/nieuw'), { kind: 'primary', ico: 'plus' }), button('Excel importeren', () => go('gegevens'), { ico: 'transfer' })));
+    body.push(empty('book', 'Begin met je eerste receptenboek', 'Maak een leeg boek aan en voeg daarna je recepten toe. Heb je een back-up, dan kun je die terugzetten.',
+      button('Nieuw receptenboek', () => go('boek-bewerken/nieuw'), { kind: 'primary', ico: 'plus' }), button('Back-up terugzetten', () => go('gegevens'), { ico: 'transfer' })));
   } else {
     body.push(h('div', { class: 'cards' }, own.map((b) => card(b, [
       { ico: 'edit', label: 'Bewerken', run: () => go(`boek-bewerken/${b.id}`) },
@@ -35,7 +35,7 @@ export function booksView() {
   }
   if (shared.length) {
     body.push(h('h2', { class: 'section' }, 'Gedeeld met mij'), h('div', { class: 'cards' }, shared.map(({ s, book, recipe }) => {
-      if (book) return card(book, [{ ico: 'copy', label: 'Kopiëren naar mijn boeken', run: () => copyToMine({ book }) }, stop(s)], `Van ${model.username(s.owner)}`);
+      if (book) return card(book, [{ ico: 'plus', label: 'Recept voorstellen', run: () => suggestDialog(book) }, { ico: 'copy', label: 'Kopiëren naar mijn boeken', run: () => copyToMine({ book }) }, stop(s)], `Van ${model.username(s.owner)}`);
       return h('article', { class: 'book-card c-nacht' },
         recipe ? h('a', { class: 'book-link', href: `#/gedeeld/${recipe.id}` }, h('h2', {}, recipe.name)) : h('div', { class: 'book-link' }, h('h2', {}, s.title)),
         menuButton(`Opties voor ${s.title}`, () => [recipe && { ico: 'copy', label: 'Kopiëren naar mijn boeken', run: () => copyToMine({ recipe }) }, stop(s)], { cls: 'on-color' }),
@@ -72,6 +72,11 @@ export function bookEditView(id) {
     line('Klein', suffix(pct.S, '% minder')), line('Middel', h('output', {}, '100%')), line('Groot', suffix(pct.L, '% meer')),
   ]);
   drawSizes();
+  const prep = { mode: 'oven', label: '', ...b.prep };
+  const prepName = input({ value: prep.label, maxlength: 40, placeholder: 'Bijvoorbeeld IJsmachine of Koelkast' });
+  const prepField = field('Naam van de bereiding', prepName);
+  prepField.hidden = prep.mode !== 'custom';
+  const prepSelect = select([['oven', 'Oven'], ['custom', 'Eigen invulling'], ['none', 'Geen']], prep.mode, (v) => { prep.mode = v; prepField.hidden = v !== 'custom'; guard.dirty = true; });
   const colorRow = h('div', { class: 'swatches', role: 'radiogroup', 'aria-label': 'Kleur' });
   const drawColors = () => fill(colorRow, COLORS.map(([v, l]) => h('button', { type: 'button', role: 'radio', 'aria-checked': String(b.color === v), 'aria-label': l, title: l, class: `swatch c-${v}`, onclick: () => { b.color = v; guard.dirty = true; drawColors(); } }, b.color === v && icon('check'))));
   drawColors();
@@ -104,8 +109,10 @@ export function bookEditView(id) {
       if (!(l >= 0 && l <= 1000)) return problem(pct.L, 'Groot: vul een percentage van 0 of hoger in.');
       p.pct = { S: s, L: l };
     }
+    prep.label = tidy(prepName.value);
+    if (prep.mode === 'custom' && !prep.label) return problem(prepName, 'Geef de bereiding een naam, bijvoorbeeld IJsmachine.');
     guard.dirty = false;
-    await attempt(() => model.put('books', { ...b, name: title, description: description.value.trim(), info: info.value.trim(), portions: p, categories: store.get('books', b.id)?.categories || b.categories }), isNew ? 'Het receptenboek is aangemaakt.' : 'De wijzigingen zijn opgeslagen.');
+    await attempt(() => model.put('books', { ...b, name: title, description: description.value.trim(), info: info.value.trim(), portions: p, prep, categories: store.get('books', b.id)?.categories || b.categories }), isNew ? 'Het receptenboek is aangemaakt.' : 'De wijzigingen zijn opgeslagen.');
     return go(isNew ? `boek/${b.id}` : 'boeken');
   };
   return { title: isNew ? 'Nieuw receptenboek' : `${saved.name} bewerken`, back: 'boeken', nav: 'boeken', live: false, guard,
@@ -117,6 +124,7 @@ export function bookEditView(id) {
           'Percentages: klein en groot worden berekend vanuit het recept zelf. Handig voor patisserie, waar elk recept een andere maat heeft.',
           'In elk recept kun je daarnaast eigen portiegroottes invullen. Die gaan altijd voor.')),
       (() => { const box = h('div'); const draw = () => fill(box, segmented('Soort portiegrootte', [['fixed', 'Vaste grootte'], ['percent', 'Percentage']], p.mode, (v) => { p.mode = v; guard.dirty = true; draw(); drawSizes(); })); draw(); return box; })(), sizes),
+      field('Bereiding', prepSelect, { help: help('Bereiding', 'Niet alles gaat in de oven. Kies hier wat in dit boek gebruikelijk is. Nieuwe recepten beginnen met deze keuze.', 'Bij eigen invulling geef je zelf een naam, bijvoorbeeld IJsmachine, Koelkast of Pan. Per recept kun je altijd iets anders kiezen.') }), prepField,
       field('Algemene informatie', info, { hint: 'Werkwijzen en aandachtspunten die voor het hele boek gelden.' }), error,
       h('div', { class: 'row end' }, button('Annuleren', () => go('boeken')), button('Opslaan', null, { kind: 'primary', type: 'submit' }))) };
 }

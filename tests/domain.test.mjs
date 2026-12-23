@@ -11,8 +11,9 @@ test('getallen met komma, punt en onzin', () => {
   assert.equal(d.parseNum('1.250,5'), 1250.5);
   assert.equal(d.parseNum('-3'), -3);
   for (const x of ['', 'abc', '1,2,3', '-', '.']) assert.ok(Number.isNaN(d.parseNum(x)), x);
-  assert.equal(d.fmtG(2.54), '2,5');
+  assert.deepEqual([2.4, 2.5, 0.3, 0, -0.2, -3.6].map(d.fmtG), ['2', '3', '<1', '0', '0', '-4']);
   assert.equal(d.fmtG(1250.4), '1250');
+  assert.equal(d.tidy('ijsmachine'), 'IJsmachine');
   assert.equal(d.tidy(' bloem AH  t65 '), 'Bloem AH t65');
 });
 test('basis en recept worden opgeteld, ook negatief en hoofdletterongevoelig', () => {
@@ -79,4 +80,17 @@ test('filteren en sorteren op score', () => {
 
 test('getallen met een punt als duizendteken', () => {
   assert.deepEqual(['1.000', '12.500', '1.250,5', '1,250.5', '0.125', '12.5', '12,5', '1,125'].map(d.parseNum), [1000, 12500, 1250.5, 1250.5, 0.125, 12.5, 12.5, 1.125]);
+});
+
+test('eenheden: mL heel, de rest op kwarten', () => {
+  assert.deepEqual([0.05, 0.3, 0.5, 0.7, 0.9, 1.24, 2.5, -0.5].map((n) => d.fmtUnit(n, 'el')), ['<¼', '¼', '½', '¾', '1', '1¼', '2½', '-½']);
+  assert.equal(d.fmtUnit(249.6, 'mL'), '250');
+});
+test('bereiding: oven, eigen invulling en oude lijstregels', () => {
+  assert.equal(d.prepLine({ temp: 180, minutes: 20 }), 'Oven: 180 °C, 20 min');
+  assert.equal(d.prepLine({ label: 'IJsmachine', temp: -5, minutes: 35, text: 'voorkoelen' }), 'IJsmachine: -5 °C, 35 min, voorkoelen');
+  assert.equal(d.prepLine(null), '');
+  const comp = d.compose({ ingredients: [{ name: 'Meel', grams: 10 }] });
+  const text = (oven) => d.recipeText({ name: 'x', number: 1, count: 1, comp, oven, steps: [], notes: '' });
+  assert.match(text('180 °C'), /Oven: 180 °C/); assert.match(text('Pan: 5 min'), /\nPan: 5 min/);
 });

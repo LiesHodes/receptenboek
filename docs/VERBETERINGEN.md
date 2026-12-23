@@ -18,8 +18,3 @@
 | 12 | De geheime sleutel stond in de code, en een link kon naar een vreemde website doorsturen. | Er staat geen geheime sleutel in de app en er zijn geen doorstuurlinks. |
 | 13 | Klein en groot lagen vast op 75% en 110%. | Instelbaar per boek en per recept. |
 | 14 | Eenheden werden per boek apart bijgehouden. | Eén lijst voor al je boeken. |
-
-## Let op bij het importeren
-- **IJs** krijgt vaste porties van 750, 1000 en 1100 g. Die zijn afgeleid van de oude percentages; pas ze aan bij het receptenboek (drie puntjes > Bewerken).
-- In je broodbestand staan recepten met de naam "Test". Die kun je na het importeren verwijderen.
-- Stappen in een notitie ("1. ... 2. ...") worden een los stappenplan. Staat er precies één oventemperatuur in de notitie, dan vult de app die in bij Oven. Loop dit na het importeren even na.

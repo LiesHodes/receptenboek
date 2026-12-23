@@ -12,6 +12,7 @@ export const key = (s) => String(s ?? '').trim().replace(/\s+/g, ' ').toLocaleLo
 /** Eerste letter een hoofdletter, de rest blijft staan zoals getypt (AH, J. de Boer). */
 export function tidy(s) {
   const t = String(s ?? '').trim().replace(/\s+/g, ' ');
+  if (/^ij/.test(t)) return `IJ${t.slice(2)}`; // ijs wordt IJs
   return t ? t[0].toLocaleUpperCase('nl') + t.slice(1) : '';
 }
 
@@ -27,13 +28,22 @@ export function parseNum(v) {
 
 const nl = (n, digits) => n.toLocaleString('nl-NL', { maximumFractionDigits: digits, useGrouping: false });
 
-/** Onder de 10 g is een decimaal zichtbaar, zodat 2,5 g gist geen 2 of 3 wordt. */
+/** Op het scherm altijd hele grammen; de exacte waarde blijft bewaard. */
 export function fmtG(n) {
   if (n == null || !Number.isFinite(n)) return '';
-  const r = Math.abs(n) < 10 ? Math.round(n * 10) / 10 : Math.round(n);
-  if (r === 0 && n > 0) return '<0,1';
-  return nl(r === 0 ? 0 : r, 1);
+  const r = Math.round(n);
+  if (r === 0 && n > 0) return '<1';
+  return nl(r === 0 ? 0 : r, 0);
 }
+/** Milliliters heel; stuks, eetlepels, theelepels en snufjes op kwarten. */
+export function fmtUnit(n, unit) {
+  if (unit === 'mL') return fmtG(n);
+  const q = Math.round(Math.abs(n) * 4);
+  if (!q) return '<¼';
+  const whole = Math.floor(q / 4);
+  return `${n < 0 ? '-' : ''}${whole || ''}${['', '¼', '½', '¾'][q % 4]}`;
+}
+export const fmtCount = (n) => nl(Math.round(n * 10) / 10, 1);
 /** Voor invoervelden: exacter, zodat openen en opslaan een recept niet verandert. */
 export const fmtInput = (n) => (n == null || !Number.isFinite(n) ? '' : nl(Math.round(n * 1000) / 1000, 3));
 
@@ -156,12 +166,7 @@ export function unitMap(units) {
 }
 export function conversions(name, grams, map) {
   if (!grams) return '';
-  return (map.get(key(name)) || []).map(({ unit, grams: g }) => {
-    const n = grams / g;
-    const digits = unit === 'mL' && Math.abs(n) >= 10 ? 0 : 1;
-    const r = Math.round(n * 10 ** digits) / 10 ** digits;
-    return `${r === 0 ? '<0,1' : nl(r, digits)} ${unit}`;
-  }).join(', ');
+  return (map.get(key(name)) || []).map(({ unit, grams: g }) => `${fmtUnit(grams / g, unit)} ${unit}`).join(', ');
 }
 
 // ---------- controle van invoer ----------
@@ -248,7 +253,7 @@ function textTable(headers, rows) {
 }
 function extras({ oven, steps, notes }) {
   const out = [];
-  if (oven) out.push('', `Oven: ${oven}`);
+  if (oven) out.push('', oven.includes(':') ? oven : `Oven: ${oven}`); // oudere lijstregels hebben geen kop
   if (steps?.length) out.push('', 'Stappenplan:', ...steps.map((s, i) => `${i + 1}. ${s}`));
   out.push('', 'Notitie:', notes?.trim() || '-');
   return out;
@@ -282,8 +287,12 @@ export function listText(items) {
   }
   return out.join('\n');
 }
-export const ovenText = (o) => (o?.temp || o?.minutes
-  ? [o.temp && `${fmtInput(o.temp)} °C`, o.minutes && `${fmtInput(o.minutes)} min`].filter(Boolean).join(', ') : '');
+// ---------- bereiding (oven of eigen invulling) ----------
+/** o: {label, temp, minutes, text}; zonder label is het een oven. */
+export const prepLabel = (o) => tidy(o?.label) || 'Oven';
+export const isOven = (o) => key(prepLabel(o)) === 'oven';
+export const prepText = (o) => (o ? [o.temp != null && `${fmtInput(o.temp)} °C`, o.minutes && `${fmtInput(o.minutes)} min`, o.text].filter(Boolean).join(', ') : '');
+export const prepLine = (o) => (prepText(o) ? `${prepLabel(o)}: ${prepText(o)}` : '');
 /** Eén tabel (basis / recept / som) over meerdere samenstellingen heen. */
 export function mergeComps(comps) {
   const rows = new Map();

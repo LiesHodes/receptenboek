@@ -5,7 +5,7 @@ import * as store from './store.js';
 const USER_KEY = 'receptenboek-gebruiker';
 const MAX_IDLE = 30 * 24 * 3600 * 1000; // een maand na de laatste activiteit
 const COLUMNS = {
-  books: 'id owner name description info color use_base portions categories archived_at created_at',
+  books: 'id owner name description info color use_base portions prep categories archived_at created_at',
   recipes: 'id owner book_id name is_base categories best_version_id archived_at created_at',
   recipe_versions: 'id owner recipe_id date base_recipe_id base_grams ingredients steps notes oven portions rating created_at',
   units: 'id owner ingredient unit grams',
@@ -131,6 +131,12 @@ export async function share(identifier, { bookId = null, recipeId = null }) {
 }
 export const acceptShare = (id) => then(rpc('accept_share', { share: id }));
 export const removeShare = (id) => then(run(client.from('shares').delete().eq('id', id)));
+
+/** Een eigen recept voorstellen aan de beheerder van een gedeeld boek; data is een momentopname. */
+export const suggest = (bookId, title, note, data) => then(rpc('suggest_recipe', { book: bookId, title, note, data }));
+/** Geeft false als het voorstel al op een ander apparaat is behandeld. */
+export const answerSuggestion = (id, accept) => then(rpc('answer_suggestion', { suggestion: id, accept }));
+export const removeSuggestion = (id) => then(run(client.from('suggestions').delete().eq('id', id)));
 
 // ---------- synchroniseren ----------
 function setStatus(s) { if (s !== status) { status = s; hooks.status(s); } }

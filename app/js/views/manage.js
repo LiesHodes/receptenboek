@@ -1,15 +1,14 @@
-// Categorieën, archief, eenheden, import en back-up.
+// Categorieën, archief, eenheden en back-up.
 import { h, button, iconButton, menuButton, field, input, number, suffix, select, help, empty, go, fill, formDialog, confirm, attempt, toast, icon } from '../ui.js';
 import { key, tidy, UNITS, fmtInput, parseNum } from '../domain.js';
 import * as model from '../model.js';
 import * as store from '../store.js';
-import { readFile } from '../import.js';
 import { removeBook, removeRecipe } from './shared.js';
 
 const redraw = () => dispatchEvent(new Event('hertekenen'));
 
 // ---------- categorieën ----------
-let catBook = '';
+let catBook = ''; const openCats = new Set();
 export function categoriesView(bookId) {
   const books = model.books();
   const title = 'Categorieën';
@@ -43,9 +42,18 @@ export function categoriesView(bookId) {
     const changes = new Map(recipes.filter((r) => has(r, c)).map((r) => [r.id, r.categories.filter((x) => key(x) !== key(c))]));
     attempt(() => model.setCategories(book, changes, cats.filter((x) => x !== c)), 'De categorie is verwijderd.');
   };
-  return { title, nav: 'categorieen', actions: [help(title, 'Met categorieën groepeer je recepten binnen een boek. In het boek kun je erop filteren.', 'Een recept mag in meer dan één categorie staan.'), iconButton('plus', 'Nieuwe categorie', () => edit(null))],
+  return { title, nav: 'categorieen', actions: [help(title, 'Met categorieën groepeer je recepten binnen een boek. Tik op een categorie om de recepten te zien. In het boek kun je erop filteren.', 'Een recept mag in meer dan één categorie staan.'), iconButton('plus', 'Nieuwe categorie', () => edit(null))],
     body: h('div', { class: 'narrow stack' }, field('Receptenboek', select(books.map((b) => [b.id, b.name]), book.id, (v) => { catBook = v; go('categorieen'); redraw(); })),
-      cats.length ? h('div', { class: 'panel rows' }, cats.map((c) => { const n = recipes.filter((r) => has(r, c)).length; return h('div', { class: 'line' }, h('span', {}, h('strong', {}, c), h('small', {}, `${n} ${n === 1 ? 'recept' : 'recepten'}`)), iconButton('edit', `${c} bewerken`, () => edit(c)), iconButton('trash', `${c} verwijderen`, () => remove(c))); }))
+      cats.length ? h('div', { class: 'panel rows' }, cats.map((c) => {
+        const list = recipes.filter((r) => has(r, c)); const id = `${book.id}|${key(c)}`;
+        const inner = h('div', { class: 'cat-recipes', hidden: !openCats.has(id) }, list.map((r) => (r.archived_at ? h('p', { class: 'hint' }, `${r.name} (gearchiveerd)`) : h('a', { href: `#/boek/${book.id}/${r.id}` }, r.name))),
+          !list.length && h('p', { class: 'hint' }, 'Nog geen recepten. Voeg ze toe met het potlood.'));
+        const head = h('button', { type: 'button', class: 'cat-toggle', 'aria-expanded': String(openCats.has(id)), onclick: () => {
+          const open = !openCats.has(id); if (open) openCats.add(id); else openCats.delete(id);
+          inner.hidden = !open; head.setAttribute('aria-expanded', String(open));
+        } }, icon('down'), h('span', {}, h('strong', {}, c), h('small', {}, `${list.length} ${list.length === 1 ? 'recept' : 'recepten'}`)));
+        return h('div', { class: 'cat' }, h('div', { class: 'line' }, head, iconButton('edit', `${c} bewerken`, () => edit(c)), iconButton('trash', `${c} verwijderen`, () => remove(c))), inner);
+      }))
         : h('p', { class: 'hint' }, 'Dit boek heeft nog geen categorieën.'),
       button('Nieuwe categorie', () => edit(null), { ico: 'plus' })) };
 }
@@ -84,22 +92,27 @@ export function unitsView() {
       : h('p', { class: 'hint' }, 'Nog geen omrekeningen. Je kunt ze hier toevoegen, of tijdens het invoeren van een recept.'), button('Nieuwe eenheid', () => edit(null), { ico: 'plus' })) };
 }
 
-// ---------- import en back-up ----------
+// ---------- back-up ----------
+async function readBackup(file) {
+  let data;
+  try { data = JSON.parse(await file.text()); } catch { throw new Error('Kies een back-up (.json) die je met deze app hebt gemaakt.'); }
+  if (data.app !== 'receptenboek' || data.format !== 1) throw new Error('Dit is geen back-up van deze app.');
+  return { books: data.books, recipes: data.recipes, recipe_versions: data.recipe_versions, units: data.units || [] };
+}
 export function dataView() {
   const result = h('div', { class: 'stack' });
   const pick = async (files) => {
     fill(result);
     for (const file of files) {
       try {
-        const data = await readFile(file);
+        const data = await readBackup(file);
         const names = data.books.map((b) => b.name).join(', ');
         const box = h('div', { class: 'panel' }, h('h3', {}, names || file.name), h('p', {}, `Gevonden: ${[[data.recipes.filter((r) => !r.is_base).length, 'recept', 'recepten'], [data.recipes.filter((r) => r.is_base).length, 'basisrecept', 'basisrecepten'], [data.recipe_versions.length, 'versie', 'versies'], [data.units.length, 'eenheid', 'eenheden']].filter(([n]) => n).map(([n, one, more]) => `${n} ${n === 1 ? one : more}`).join(', ')}.`),
-          data.warnings.length > 0 && h('details', {}, h('summary', {}, `${data.warnings.length} aandachtspunten`), h('ul', {}, data.warnings.map((w) => h('li', {}, w)))),
-          data.books.some((b) => model.books().some((x) => key(x.name) === key(b.name))) && h('p', { class: 'hint' }, 'Je hebt al een boek met deze naam. De import komt ernaast te staan; er wordt niets overschreven.'),
-          button('Importeren', async (e) => {
+          data.books.some((b) => model.books().some((x) => key(x.name) === key(b.name))) && h('p', { class: 'hint' }, 'Je hebt al een boek met deze naam. De back-up komt ernaast te staan; er wordt niets overschreven.'),
+          button('Terugzetten', async (e) => {
             e.currentTarget.disabled = true;
             const r = await attempt(() => model.cloneIn(data));
-            if (r) fill(box, h('p', { class: 'done' }, icon('check'), `${names} is geïmporteerd.`), button('Openen', () => go(r.bookId && data.books.length === 1 ? `boek/${r.bookId}` : 'boeken'), { kind: 'small' }));
+            if (r) fill(box, h('p', { class: 'done' }, icon('check'), `${names} is teruggezet.`), button('Openen', () => go(r.bookId && data.books.length === 1 ? `boek/${r.bookId}` : 'boeken'), { kind: 'small' }));
           }, { kind: 'primary' }));
         result.append(box);
       } catch (e) { result.append(h('div', { class: 'panel' }, h('h3', {}, file.name), h('p', { class: 'error-text' }, e.message))); }
@@ -114,9 +127,8 @@ export function dataView() {
     h('a', { href: url, download: file.name }).click();
     setTimeout(() => URL.revokeObjectURL(url), 60000);
   };
-  const fileInput = h('input', { type: 'file', multiple: true, accept: '.xlsx,.json', onchange: async (e) => { await pick([...e.target.files]); e.target.value = ''; } });
-  return { title: 'Importeren en back-up', nav: 'gegevens', live: false, body: h('div', { class: 'narrow stack' },
-    h('section', { class: 'panel' }, h('h3', {}, 'Importeren'), h('p', {}, 'Kies de Excel-bestanden van de oude app (receptuur_brood, receptuur_ijs, receptuur_patisserie) of een eerdere back-up. Je ziet eerst wat er gevonden is.'), h('label', { class: 'btn primary file' }, icon('transfer'), h('span', {}, 'Bestanden kiezen'), fileInput)),
-    result,
-    h('section', { class: 'panel' }, h('h3', {}, 'Back-up'), h('p', {}, 'Bewaart al je receptenboeken, recepten en eenheden in één bestand. Je kunt het hier later weer importeren.'), button('Back-up maken', exportAll, { ico: 'archive' }))) };
+  const fileInput = h('input', { type: 'file', multiple: true, accept: '.json,application/json', onchange: async (e) => { await pick([...e.target.files]); e.target.value = ''; } });
+  return { title: 'Back-up', nav: 'gegevens', live: false, body: h('div', { class: 'narrow stack' },
+    h('section', { class: 'panel' }, h('h3', {}, 'Back-up'), h('p', {}, 'Bewaart al je receptenboeken, recepten en eenheden in één bestand. Maak er af en toe een.'), button('Back-up maken', exportAll, { ico: 'archive', kind: 'primary' })),
+    h('section', { class: 'panel' }, h('h3', {}, 'Back-up terugzetten'), h('p', {}, 'Kies een eerdere back-up. Je ziet eerst wat erin staat; er wordt niets overschreven.'), h('label', { class: 'btn file' }, icon('transfer'), h('span', {}, 'Bestand kiezen'), fileInput)), result) };
 }

@@ -1,7 +1,7 @@
 // Bewerkingen op receptenboeken: alles wat meer is dan één rij lezen of schrijven.
 import * as store from './store.js';
 import {
-  key, tidy, sortVersions, bestVersion, compose, uniqueNames, DEFAULT_PORTIONS, unitMap, ovenText,
+  key, tidy, sortVersions, bestVersion, compose, uniqueNames, DEFAULT_PORTIONS, unitMap, prepLine,
 } from './domain.js';
 
 export const newId = () => crypto.randomUUID();
@@ -57,7 +57,7 @@ export const usersOfBase = (recipeId) => {
 // ---------- boeken ----------
 export const emptyBook = () => ({
   id: newId(), owner: store.me(), name: '', description: '', info: '', use_base: false, color: 'petrol',
-  portions: structuredClone(DEFAULT_PORTIONS), categories: [], archived_at: null, created_at: now(),
+  portions: structuredClone(DEFAULT_PORTIONS), prep: { mode: 'oven', label: '' }, categories: [], archived_at: null, created_at: now(),
 });
 export const put = (table, row) => store.write([{ table, row }]);
 export const archive = (table, row) => put(table, { ...row, archived_at: now() });
@@ -153,7 +153,7 @@ export function addToList(recipe, version, comp, factor, portionGrams) {
     id: newId(), owner: store.me(), book_id: recipe.book_id, recipe_id: recipe.id,
     name: recipe.name, number: versionsOf(recipe.id).findIndex((v) => v.id === version.id) + 1,
     rows: comp.rows, base_name: comp.baseName, factor, portion_grams: portionGrams,
-    oven: ovenText(version.oven), steps: version.steps, notes: version.notes || '', created_at: now(),
+    oven: prepLine(version.oven), steps: version.steps, notes: version.notes || '', created_at: now(),
   });
 }
 export const clearList = () => store.write(list().map((i) => ({ table: 'list_items', id: i.id })));
@@ -234,4 +234,46 @@ export const friendRequests = () => store.all('friendships').filter((f) => f.sta
 export const sentRequests = () => store.all('friendships').filter((f) => f.status === 'pending' && f.requester === store.me());
 export const incoming = (status) => store.all('shares').filter((s) => s.recipient === store.me() && s.status === status);
 export const outgoing = () => store.all('shares').filter((s) => s.owner === store.me());
-export const badge = () => friendRequests().length + incoming('pending').length;
+export const badge = () => friendRequests().length + incoming('pending').length + openSuggestions().length;
+
+// ---------- voorstellen voor een gedeeld boek ----------
+export const openSuggestions = () => store.all('suggestions').filter((s) => s.owner === store.me() && s.status === 'pending');
+export const mySuggestions = (bookId) => store.all('suggestions').filter((s) => s.sender === store.me() && s.book_id === bookId)
+  .sort((a, b) => b.created_at.localeCompare(a.created_at));
+
+/** Een voorstel komt van iemand anders: alleen bekende velden in de juiste vorm overnemen. */
+export function cleanBundle(data) {
+  const list = (x) => (Array.isArray(x) ? x : []);
+  const text = (x, n) => (typeof x === 'string' ? x : '').slice(0, n);
+  const num = (x) => (typeof x === 'number' && Number.isFinite(x) ? x : null);
+  const pos = (x) => (num(x) > 0 ? x : null);
+  const date = (x, re) => (typeof x === 'string' && re.test(x) ? x : null);
+  const recipes = list(data?.recipes).slice(0, 50).filter((r) => r && tidy(text(r.name, 120))).map((r) => ({
+    id: String(r.id), name: tidy(text(r.name, 120)), is_base: r.is_base === true, book_id: null, archived_at: null, created_at: now(),
+    categories: list(r.categories).map((c) => tidy(text(c, 60))).filter(Boolean).slice(0, 20), best_version_id: r.best_version_id ? String(r.best_version_id) : null,
+  }));
+  const versions = list(data?.recipe_versions).slice(0, 500).filter(Boolean).map((v) => ({
+    id: String(v.id), recipe_id: String(v.recipe_id), date: date(v.date, /^\d{4}-\d{2}-\d{2}$/),
+    created_at: date(v.created_at, /^\d{4}-\d{2}-\d{2}T/) || now(),
+    base_recipe_id: v.base_recipe_id ? String(v.base_recipe_id) : null, base_grams: pos(v.base_grams),
+    ingredients: list(v.ingredients).slice(0, 200).filter((i) => i && tidy(text(i.name, 120)) && num(i.grams) != null)
+      .map((i) => ({ name: tidy(text(i.name, 120)), grams: i.grams, ...(text(i.unit, 20) && { unit: text(i.unit, 20) }) })),
+    steps: list(v.steps).slice(0, 200).map((s) => text(s, 2000)).filter(Boolean), notes: text(v.notes, 20000), rating: 0,
+    oven: v.oven ? { label: text(v.oven.label, 40), temp: num(v.oven.temp), minutes: pos(v.oven.minutes), text: text(v.oven.text, 300) } : null,
+    portions: v.portions ? { S: pos(v.portions.S), M: pos(v.portions.M), L: pos(v.portions.L) } : null,
+  }));
+  const units = list(data?.units).slice(0, 200).filter((u) => u && text(u.ingredient, 120) && text(u.unit, 20) && pos(u.grams))
+    .map((u) => ({ ingredient: tidy(text(u.ingredient, 120)), unit: text(u.unit, 20), grams: u.grams }));
+  return { books: [], recipes, recipe_versions: versions, units };
+}
+/** Het voorgestelde recept (beste versie) om te bekijken vóór het accepteren. */
+export function suggestionPreview(data) {
+  const main = data.recipes.find((r) => !r.is_base) || data.recipes[0];
+  if (!main) return null;
+  const bestOf = (r) => bestVersion(r, data.recipe_versions.filter((v) => v.recipe_id === r.id));
+  const version = bestOf(main);
+  if (!version) return null;
+  const base = data.recipes.find((r) => r.id === version.base_recipe_id);
+  const baseVersion = base && bestOf(base);
+  return { recipe: main, version, comp: compose(version, baseVersion ? { name: base.name, version: baseVersion } : null, main.is_base) };
+}

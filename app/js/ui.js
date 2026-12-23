@@ -1,6 +1,8 @@
 // Bouwstenen voor het scherm. Tekst gaat altijd als tekst in de pagina (nooit als HTML),
 // zodat gedeelde recepten van anderen geen code kunnen uitvoeren.
 
+import { sentenceCase } from './domain.js';
+
 export function h(tag, props = {}, ...children) {
   const el = document.createElement(tag);
   for (const [k, v] of Object.entries(props || {})) {
@@ -139,7 +141,19 @@ export function field(label, input, { hint, help: helpBtn } = {}) {
   const id = target.id || (target.id = `veld-${++n}`);
   return h('div', { class: 'field' }, h('div', { class: 'label-row' }, h('label', { for: id }, label), helpBtn), input, hint && h('small', { class: 'hint' }, hint));
 }
-export const input = (props = {}) => h('input', { type: 'text', autocomplete: 'off', ...props });
+// Tekstvelden beginnen zinnen met een hoofdletter; namen, wachtwoorden, zoeken en getallen niet.
+export const input = (props = {}) => h('input', { type: 'text', autocomplete: 'off', autocapitalize: props.type || props.inputmode ? null : 'sentences', ...props });
+// Een telefoon regelt dit via autocapitalize; dit doet hetzelfde bij een gewoon toetsenbord.
+// Wie de hoofdletter wist en opnieuw typt, houdt de kleine letter.
+let erased = false;
+document.addEventListener('input', (e) => {
+  const el = e.target; const typed = e.inputType === 'insertText' && !e.isComposing && e.data?.length === 1;
+  if (typed && !erased && el.getAttribute('autocapitalize') === 'sentences') {
+    const at = el.selectionStart; const letter = sentenceCase(el.value.slice(0, at - 1), e.data);
+    if (letter !== e.data) el.setRangeText(letter, at - 1, at, 'end');
+  }
+  erased = !!e.inputType?.startsWith('delete');
+}, true);
 /** Wachtwoordveld met een oogje. Geeft {input, el} terug. */
 export function password(props = {}) {
   const el = input({ type: 'password', ...props });
@@ -177,7 +191,7 @@ export function autoGrow(area) {
   requestAnimationFrame(fit);
   return area;
 }
-export const textarea = (props = {}) => autoGrow(h('textarea', { rows: 2, ...props }));
+export const textarea = (props = {}) => autoGrow(h('textarea', { rows: 2, autocapitalize: 'sentences', ...props }));
 export function stars(rating, { empty = false } = {}) {
   if (!rating && !empty) return null;
   return h('span', { class: 'stars', role: 'img', 'aria-label': `${String(rating).replace('.', ',')} van 5 sterren`, vars: { '--fill': `${(rating / 5) * 100}%` } }, '★★★★★');

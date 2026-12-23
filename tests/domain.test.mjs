@@ -13,7 +13,7 @@ test('getallen met komma, punt en onzin', () => {
   for (const x of ['', 'abc', '1,2,3', '-', '.']) assert.ok(Number.isNaN(d.parseNum(x)), x);
   assert.deepEqual([2.4, 2.5, 0.3, 0, -0.2, -3.6].map(d.fmtG), ['2', '3', '<1', '0', '0', '-4']);
   assert.equal(d.fmtG(1250.4), '1250');
-  assert.equal(d.tidy('ijsmachine'), 'IJsmachine');
+  assert.deepEqual(['ijsmachine', 'Ijsmachine'].map(d.tidy), ['IJsmachine', 'IJsmachine']);
   assert.equal(d.tidy(' bloem AH  t65 '), 'Bloem AH t65');
 });
 test('basis en recept worden opgeteld, ook negatief en hoofdletterongevoelig', () => {
@@ -96,4 +96,10 @@ test('bereiding: oven, eigen invulling en oude lijstregels', () => {
   const comp = d.compose({ ingredients: [{ name: 'Meel', grams: 10 }] });
   const text = (oven) => d.recipeText({ name: 'x', number: 1, count: 1, comp, oven, steps: [], notes: '' });
   assert.match(text('180 °C'), /Oven: 180 °C/); assert.match(text('Pan: 5 min'), /\nPan: 5 min/);
+});
+
+test('hoofdletter aan het begin van een zin', () => {
+  const type = (text) => [...text].reduce((t, c) => t + d.sentenceCase(t, c), '');
+  assert.equal(type('meng alles. bak 25 min. zonder deksel! klaar?\nijs erbij, ca. twee bollen'), 'Meng alles. Bak 25 min. zonder deksel! Klaar?\nIJs erbij, ca. twee bollen');
+  assert.equal(type('1.5 liter'), '1.5 liter');
 });

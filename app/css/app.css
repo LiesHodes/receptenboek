@@ -32,6 +32,8 @@ main:focus { outline: none; }
 input:where(:not([type=checkbox], [type=range], [type=file])), select, textarea { width: 100%; min-height: var(--tap); padding: 9px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); } select { appearance: none; -webkit-appearance: none; padding-right: 40px; text-overflow: ellipsis; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%235b7a88' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 14px center; background-size: 18px; }
 .ing-row > select, .adjust > select { padding-right: 28px; background-position: right 8px center; background-size: 16px; }
 .password { position: relative; } .password > input { padding-right: 50px; } .password > .icon-btn { position: absolute; right: 2px; top: 50%; translate: 0 -50%; color: var(--muted); }
+/* Safari op iPhone geeft een datumveld een eigen minimale breedte, waardoor het uitsteekt. */
+input[type=date] { display: block; min-width: 0; max-width: 100%; appearance: none; -webkit-appearance: none; text-align: left; } input[type=date]::-webkit-date-and-time-value { margin: 0; min-height: 1.4em; text-align: left; }
 textarea { resize: none; overflow: hidden; line-height: 1.45; } input::placeholder, textarea::placeholder { color: var(--muted); opacity: .75; }
 
 /* raamwerk */
@@ -127,7 +129,7 @@ div.split { display: grid; gap: 24px; } .has-detail > .list-pane { display: none
 @media (min-width: 860px) { div.split { grid-template-columns: minmax(240px, 320px) minmax(0, 1fr); align-items: start; } .has-detail > .list-pane { display: block; } .only-wide { display: block; } .picker { display: none; } }
 
 /* formulieren */
-.form { display: grid; gap: 16px; } .form.panel, .editor { max-width: 760px; margin: 0 auto; } .field { display: grid; gap: 6px; min-width: 0; align-content: start; } .panel > .field + .field, .panel > .cols + .field, .dialog .field + .field, .stack > .field { margin-top: 0; } .panel > .cols, .panel > .toggle-row { margin-bottom: 14px; }
+.form { display: grid; gap: 16px; } .form.panel, .editor { max-width: 760px; margin: 0 auto; } .field { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; min-width: 0; align-content: start; } .panel > .field + .field, .panel > .cols + .field, .dialog .field + .field, .stack > .field { margin-top: 0; } .panel > .cols, .panel > .toggle-row { margin-bottom: 14px; }
 .label-row { display: flex; align-items: center; min-height: 24px; } .label-row .icon-btn { margin-block: -10px; } label, .label { font-weight: 600; font-size: .95rem; }
 
 .num { text-align: right; font-variant-numeric: tabular-nums; } .cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 14px; } .cols.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }

@@ -1,9 +1,9 @@
 // P15: één receptenboek met receptkeuze, porties, tabel, oven, stappenplan en notities.
 import { h, button, iconButton, menuButton, go, toast, dialog, field, input, number, suffix, select, segmented, help, stars, empty, icon, fill, copyText, attempt } from '../ui.js';
-import { SIZES, SIZE_LABELS, portionGrams, portionSource, scaleFactor, scaleComp, fmtG, fmtDate, parseNum, filterRecipes, uniqueNames, recipeText, ovenText, key } from '../domain.js';
+import { SIZES, SIZE_LABELS, portionGrams, portionSource, scaleFactor, scaleComp, fmtG, fmtInput, fmtDate, parseNum, filterRecipes, uniqueNames, recipeText, prepLabel, prepText, prepLine, isOven, key } from '../domain.js';
 import * as model from '../model.js';
 import * as store from '../store.js';
-import { ingredientTable, shareDialog, copyToMine, archiveItem, removeRecipe, note } from './shared.js';
+import { ingredientTable, shareDialog, suggestDialog, copyToMine, archiveItem, removeRecipe, note } from './shared.js';
 
 const filters = new Map(); // per boek
 const scales = new Map(); // per recept: {version, size, count, advanced}
@@ -11,6 +11,7 @@ const filterOf = (id) => { if (!filters.has(id)) filters.set(id, { q: '', catego
 export const setVersion = (recipeId, versionId) => scales.set(recipeId, { size: 'M', count: 1, advanced: null, version: versionId });
 
 function recipeList(bookId, currentId, onpick) {
+  const book = store.get('books', bookId);
   const f = filterOf(bookId);
   const recipes = model.recipesOf(bookId);
   const items = model.filterItems(recipes);
@@ -38,12 +39,13 @@ function recipeList(bookId, currentId, onpick) {
   };
   return h('div', { class: 'list-pane' }, h('div', { class: 'search-row' },
     h('div', { class: 'search' }, icon('search'), input({ type: 'search', value: f.q, placeholder: 'Zoek een recept', 'aria-label': 'Zoek een recept', oninput: (e) => { f.q = e.target.value; draw(); } })),
-    h('div', { class: 'with-badge' }, iconButton('filter', 'Filteren en sorteren', openFilters), count)), out);
+    h('div', { class: 'with-badge' }, iconButton('filter', 'Filteren en sorteren', openFilters), count)),
+  !model.isMine(book) && button('Recept voorstellen', () => { onpick?.(); suggestDialog(book); }, { ico: 'plus', class: 'btn suggest' }), out);
 }
 
 function advancedDialog(comp, isBase, current) {
   let mode = current?.mode || 'total';
-  const amount = number({ value: current ? fmtG(current.grams) : '' });
+  const amount = number({ value: current ? fmtInput(current.grams) : '' });
   const ing = select(comp.rows.map((r) => r.name), current?.name || comp.rows[0]?.name);
   const box = h('div', { class: 'stack' }); const error = h('p', { class: 'error-text', role: 'alert' });
   const canBase = !isBase && comp.baseTotal > 0;
@@ -108,16 +110,18 @@ export function recipePane(recipe, book, redraw) {
     { ico: 'list', label: 'Toevoegen aan lijst', run: addToList },
     { ico: 'copy', label: 'Kopiëren naar mijn boeken', run: () => copyToMine({ recipe }) },
   ];
-  const oven = ovenText(version.oven);
+  const prep = prepText(version.oven);
+  const scaled = st.advanced || st.size !== 'M' || st.count !== 1;
 
   return h('div', { class: 'recipe' },
     h('section', { class: 'portion-bar' },
       h('div', { class: 'portion-top' }, segmented('Portiegrootte', SIZES.map((s) => [s, s, `${fmtG(portionGrams(s, opts))} g`]), st.advanced ? null : st.size, (v) => set({ size: v, advanced: null })),
         h('div', { class: 'stepper' }, iconButton('minus', 'Een portie minder', () => set({ count: Math.max(1, st.count - 1), advanced: null })), countInput, iconButton('plus', 'Een portie meer', () => set({ count: st.count + 1, advanced: null }))),
         button('Geavanceerd', async () => { const s = await advancedDialog(full, recipe.is_base, st.advanced); if (s) set({ advanced: s }); }, { kind: st.advanced ? 'primary' : '', ico: 'scale' }),
+        scaled && button('Herstellen', () => set({ advanced: null, size: 'M', count: 1 }), { ico: 'restore' }),
         help('Portiegrootte', 'Kies klein, middel of groot en het aantal porties. De tabel rekent direct mee.',
           { recept: 'De maten van dit recept zijn in het recept zelf ingevuld.', boek: 'De maten van dit recept zijn de vaste maten van het receptenboek.', percentage: 'Middel is het recept zoals het is ingevoerd. Klein en groot worden met een percentage berekend.' }[source],
-          'Bij Geavanceerd schaal je op totaalgewicht, op één ingrediënt of op de hoeveelheid basis.')),
+          'Bij Geavanceerd schaal je op totaalgewicht, op één ingrediënt of op de hoeveelheid basis. Met Herstellen ga je terug naar één portie middel.')),
       st.advanced && h('p', { class: 'chip-line' }, h('span', { class: 'chip' }, describe[st.advanced.mode](st.advanced), iconButton('close', 'Schaling opheffen', () => set({ advanced: null }))))),
     h('header', { class: 'recipe-head' },
       h('div', {}, h('h2', {}, recipe.name), h('p', { class: 'meta' }, recipe.is_base && h('span', { class: 'chip' }, 'Basisrecept'), (recipe.categories || []).map((c) => h('span', { class: 'chip' }, c)))),
@@ -133,8 +137,8 @@ export function recipePane(recipe, book, redraw) {
     base && h('p', { class: 'hint' }, 'Met basis ', isMine ? h('a', { href: `#/boek/${base.recipe.book_id}/${base.recipe.id}` }, base.name) : base.name, `, versie ${base.number}${base.recipe.best_version_id === base.version.id ? ' (beste versie)' : ' (nieuwste versie)'}.`),
     version.base_recipe_id && !base && note('De basis van dit recept is niet beschikbaar. De tabel toont alleen het recept zelf.'),
     ingredientTable(comp),
-    h('div', { class: 'row' }, button('Toevoegen aan lijst', addToList, { ico: 'list' }), button('Kopieer als tekst', () => copyText(recipeText({ name: recipe.name, number: index + 1, count: versions.length, comp, oven, steps: version.steps, notes: version.notes })), { ico: 'copy' })),
-    oven && h('p', { class: 'oven' }, icon('oven'), h('strong', {}, 'Oven'), oven),
+    h('div', { class: 'row' }, button('Toevoegen aan lijst', addToList, { ico: 'list' }), button('Kopieer als tekst', () => copyText(recipeText({ name: recipe.name, number: index + 1, count: versions.length, comp, oven: prepLine(version.oven), steps: version.steps, notes: version.notes })), { ico: 'copy' })),
+    prep && h('p', { class: 'oven' }, icon(isOven(version.oven) ? 'oven' : 'clock'), h('strong', {}, prepLabel(version.oven)), h('span', {}, prep)),
     version.steps.length > 0 && h('section', { class: 'panel' }, h('h3', {}, 'Stappenplan'), h('ol', { class: 'steps' }, version.steps.map((s) => h('li', {}, s)))),
     version.notes && h('section', { class: 'panel' }, h('h3', {}, 'Notities'), h('p', { class: 'pre' }, version.notes)),
     base?.version.notes && h('section', { class: 'panel quiet' }, h('h3', {}, `Notities bij basis ${base.name}`), h('p', { class: 'pre' }, base.version.notes)));

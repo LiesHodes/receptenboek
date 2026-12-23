@@ -5,7 +5,7 @@ const CACHE = `receptenboek-${VERSION}`;
 const FILES = [
   './', './config.json', './manifest.webmanifest', './css/app.css', './fonts/figtree.woff2', './vendor/supabase.js',
   './icons/icon.svg', './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png',
-  './js/main.js', './js/ui.js', './js/domain.js', './js/store.js', './js/model.js', './js/cloud.js', './js/import.js',
+  './js/main.js', './js/ui.js', './js/domain.js', './js/store.js', './js/model.js', './js/cloud.js', 
   './js/views/shared.js', './js/views/books.js', './js/views/book.js', './js/views/editor.js', './js/views/list.js', './js/views/manage.js', './js/views/account.js',
 ];
 

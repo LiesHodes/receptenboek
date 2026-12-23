@@ -1,6 +1,6 @@
 // De receptenlijst: recepten verzamelen, bijstellen met + en -, totalen en export.
 import { h, button, iconButton, number, select, help, empty, go, fill, copyText, confirm, attempt, toast, segmented } from '../ui.js';
-import { listComp, listPortion, adjustList, mergeComps, listText, fmtG, parseNum } from '../domain.js';
+import { listComp, listPortion, adjustList, mergeComps, listText, fmtG, fmtCount, parseNum } from '../domain.js';
 import * as model from '../model.js';
 import * as store from '../store.js';
 import { ingredientTable } from './shared.js';
@@ -21,7 +21,7 @@ function item(it) {
   };
   const portions = comp.total / listPortion(it);
   return h('article', { class: 'panel list-item' }, h('header', {}, h('div', {}, h('h3', {}, it.name), h('p', { class: 'hint' }, `Versie ${it.number}`)),
-    h('div', { class: 'amount' }, h('strong', {}, `${fmtG(comp.total)} g`), h('small', {}, `${fmtG(Math.round(portions * 10) / 10)} ${Math.abs(portions - 1) < 0.05 ? 'portie' : 'porties'}`)),
+    h('div', { class: 'amount' }, h('strong', {}, `${fmtG(comp.total)} g`), h('small', {}, `${fmtCount(portions)} ${Math.abs(portions - 1) < 0.05 ? 'portie' : 'porties'}`)),
     iconButton('trash', `${it.name} van de lijst halen`, async () => { await store.write([{ table: 'list_items', id: it.id }]); toast(`${it.name} is van de lijst gehaald.`, { action: 'Ongedaan maken', onaction: () => model.put('list_items', it) }); })),
   h('div', { class: 'adjust' }, iconButton('minus', 'Minder', () => change(-1)), number({ value: s.amount, 'aria-label': 'Hoeveelheid om te veranderen', oninput: (e) => { s.amount = e.target.value; } }),
     select([['portie', 'portie'], ['gram', 'gram']], s.unit, (v) => { s.unit = v; }, { 'aria-label': 'Eenheid' }), iconButton('plus', 'Meer', () => change(1))),

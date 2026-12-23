@@ -2,7 +2,7 @@
 // Elke wijziging wordt eerst op het apparaat bewaard. Is er een account actief,
 // dan komt dezelfde wijziging ook in de 'outbox' en stuurt cloud.js die door.
 
-export const TABLES = ['profiles', 'books', 'recipes', 'recipe_versions', 'units', 'list_items', 'friendships', 'shares'];
+export const TABLES = ['profiles', 'books', 'recipes', 'recipe_versions', 'units', 'list_items', 'friendships', 'shares', 'suggestions'];
 
 let db = null;
 let mem = blank();
@@ -17,10 +17,11 @@ const done = (tx) => new Promise((ok, no) => { tx.oncomplete = () => ok(); tx.on
 const dbName = (scope) => `receptenboek-${scope}`;
 
 function openDb(scope) {
-  const r = indexedDB.open(dbName(scope), 1);
+  const r = indexedDB.open(dbName(scope), 2);
   r.onupgradeneeded = () => {
-    TABLES.forEach((t) => r.result.createObjectStore(t, { keyPath: 'id' }));
-    r.result.createObjectStore('outbox', { autoIncrement: true });
+    const has = r.result.objectStoreNames;
+    TABLES.filter((t) => !has.contains(t)).forEach((t) => r.result.createObjectStore(t, { keyPath: 'id' }));
+    if (!has.contains('outbox')) r.result.createObjectStore('outbox', { autoIncrement: true });
   };
   return req(r);
 }

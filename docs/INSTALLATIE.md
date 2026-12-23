@@ -45,8 +45,8 @@ Onder **Authentication**:
 
 > Zet **nooit** de `secret` of `service_role` key of je databasewachtwoord in GitHub. De publishable key mag openbaar zijn: zonder account geeft die geen toegang tot recepten. De automatische controle stopt de publicatie als er toch een geheime sleutel in staat.
 
-### Je eigen recepten overzetten
-Maak een account in de app, open **Importeren en back-up** en kies je drie Excel-bestanden. Zet ze niet in GitHub: de repository is openbaar. Had je al recepten in de app gezet voordat Supabase was gekoppeld, dan vraagt de app na het inloggen of die mee moeten naar je account.
+### Recepten die al in de app stonden
+Had je al recepten in de app gezet voordat Supabase was gekoppeld, dan vraagt de app na het inloggen of die mee moeten naar je account.
 
 ### Als iedereen een account heeft
 Iedereen met het webadres kan een account maken (maar ziet nooit andermans recepten). Wil je dat niet, zet dan **Allow new users to sign up** uit bij Authentication > Sign In / Providers.
@@ -88,4 +88,4 @@ Stuur iedereen het adres van de app.
 - **Ingelogd blijven**: tot 30 dagen nadat je de app voor het laatst hebt gebruikt.
 - **Uitloggen** wist je recepten van dat apparaat. In je account blijven ze staan.
 - **Twee apparaten tegelijk**: bewerk je hetzelfde recept op twee apparaten tegelijk, dan blijft de laatst verstuurde wijziging staan.
-- **Back-up**: het gratis plan van Supabase maakt geen back-ups voor je. Maak af en toe zelf een back-up in de app.
+- **Back-up**: het gratis plan van Supabase maakt geen back-ups voor je. Maak af en toe zelf een back-up via **Back-up** in het menu.

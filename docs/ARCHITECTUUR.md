@@ -18,7 +18,6 @@ recepten in IndexedDB         <----------------------------------->  accounts + 
 | `js/store.js` | Opslag op het apparaat en de wachtrij |
 | `js/model.js` | Bewerkingen op boeken, recepten en versies |
 | `js/cloud.js` | Supabase: inloggen, synchroniseren, delen |
-| `js/import.js` | Excel-bestanden van de oude app en back-ups lezen |
 | `js/views/` | De schermen |
 
 ## De database
@@ -33,10 +32,11 @@ recepten in IndexedDB         <----------------------------------->  accounts + 
 | `list_items` | De receptenlijst |
 | `friendships` | Vriendschappen en verzoeken |
 | `shares` | Wat met wie is gedeeld |
+| `suggestions` | Recepten die iemand voorstelt voor jouw gedeelde boek |
 | `app_heartbeat`, `login_attempts` | Keep-alive en rem op wachtwoord raden; voor niemand leesbaar |
 
 ## Beveiliging
-- **Row Level Security** staat op elke tabel. Je leest en wijzigt alleen je eigen rijen. Wie iets gedeeld krijgt en accepteert, mag dat lezen en niets wijzigen.
+- **Row Level Security** staat op elke tabel. Je leest en wijzigt alleen je eigen rijen. Wie iets gedeeld krijgt en accepteert, mag dat lezen en niets wijzigen. Een voorstel komt pas in het boek als de eigenaar het accepteert.
 - Een bezoeker zonder account kan geen enkele tabel lezen.
 - Vrienden en gedeelde items veranderen alleen via databasefuncties die controleren wie je bent.
 - Inloggen met een gebruikersnaam geeft het e-mailadres pas prijs als het wachtwoord klopt. Na 10 fouten in een kwartier volgt een pauze.
@@ -47,4 +47,5 @@ recepten in IndexedDB         <----------------------------------->  accounts + 
 ## Rekenregels
 - **Portiegrootte**: eerst de maten van het recept zelf, dan de vaste maten van het boek, anders percentages van het totaalgewicht (standaard klein 25% minder, groot 10% meer).
 - **Basis**: een recept onthoudt welke basis erbij hoort en hoeveel gram. De app rekent met de beste versie van die basis, of anders met de nieuwste.
+- **Afronden** gebeurt alleen op het scherm: gram en mL op hele getallen, stuks, el, tl en snufjes op kwarten. De ingevoerde waarde blijft bewaard.
 - **Versienummers** volgen uit de datums, dus er ontstaan geen gaten.

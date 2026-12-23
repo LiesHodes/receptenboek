@@ -24,7 +24,7 @@ export function ingredientTable(comp, { units = model.units(), baseLink = null }
 export function shareDialog({ book, recipe }) {
   const item = book || recipe;
   if (!cloud.configured()) {
-    return dialog('Delen', () => h('p', {}, 'Delen werkt zodra de app met Supabase is verbonden. Tot die tijd kun je een back-up maken bij "Importeren en back-up" en die versturen.'));
+    return dialog('Delen', () => h('p', {}, 'Delen werkt zodra de app met Supabase is verbonden. Tot die tijd kun je een back-up maken bij "Back-up" en die versturen.'));
   }
   const friends = model.friends();
   const other = input({ placeholder: 'Gebruikersnaam of e-mailadres', autocapitalize: 'none' });
@@ -97,3 +97,27 @@ export async function removeBook(book) {
   await model.deleteBook(book); toast(`${book.name} is verwijderd.`); return true;
 }
 export const note = (text, ...actions) => h('div', { class: 'note' }, icon('info'), h('p', {}, text), actions);
+
+/** Een eigen recept voorstellen aan de beheerder van een gedeeld boek. */
+export function suggestDialog(book) {
+  const owner = model.username(book.owner);
+  const options = model.books().flatMap((b) => model.recipesOf(b.id).filter((r) => !r.is_base).map((r) => [r.id, `${r.name} (${b.name})`]));
+  const STATUS = { pending: `Wacht op ${owner}`, accepted: 'Geaccepteerd', declined: 'Niet overgenomen' };
+  const earlier = model.mySuggestions(book.id);
+  const history = earlier.length > 0 && h('div', {}, h('strong', {}, 'Eerder voorgesteld'), earlier.map((s) => {
+    const row = h('div', { class: 'line' }, h('span', {}, s.title, h('small', {}, STATUS[s.status])),
+      button(s.status === 'pending' ? 'Intrekken' : 'Opruimen', async () => { if (await attempt(() => cloud.removeSuggestion(s.id))) row.remove(); }, { kind: 'small' }));
+    return row;
+  }));
+  if (!options.length) return dialog('Recept voorstellen', () => [h('p', {}, 'Maak het recept eerst aan in een eigen receptenboek. Daarna kun je het hier voorstellen.'), history]);
+  const pick = select(options, options[0][0]);
+  const note = input({ maxlength: 300, placeholder: 'Bijvoorbeeld: lekker voor de zomer' });
+  return formDialog('Recept voorstellen', () => [
+    h('p', { class: 'hint' }, `Kies een eigen recept voor ${book.name}. ${owner} krijgt een melding en bepaalt of het in het boek komt. Je eigen recept verandert niet.`),
+    field('Recept', pick), field('Bericht (niet verplicht)', note), history,
+  ], { submit: 'Voorstellen', onsubmit: async () => {
+    const recipe = store.get('recipes', pick.value);
+    await cloud.suggest(book.id, recipe.name, note.value.trim(), model.bundle({ recipeId: recipe.id }));
+    toast(`${recipe.name} is voorgesteld aan ${owner}.`);
+  } });
+}

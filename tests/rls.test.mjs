@@ -54,7 +54,7 @@ test('niemand anders ziet of wijzigt eigen gegevens', async () => {
   await denied(as(bob, `insert into recipes (id, owner, book_id, name) values ($1,$2,$3,'x')`, [id(), bob, book]));
 });
 test('bezoekers zonder account kunnen niets', async () => {
-  for (const t of ['profiles', 'books', 'recipes', 'recipe_versions', 'units', 'list_items', 'friendships', 'shares', 'app_heartbeat', 'login_attempts']) await denied(as(null, `select * from public.${t}`));
+  for (const t of ['profiles', 'books', 'recipes', 'recipe_versions', 'units', 'list_items', 'friendships', 'shares', 'suggestions', 'app_heartbeat', 'login_attempts']) await denied(as(null, `select * from public.${t}`));
   for (const f of [`find_user('bob')`, `delete_account()`, `send_friend_request('bob')`]) await denied(as(null, `select public.${f}`));
   await denied(as(bob, `select public.find_user('anna')`));
   assert.ok((await as(null, 'select public.keep_alive() t'))[0].t);
@@ -100,6 +100,22 @@ test('boek delen en archiveren', async () => {
   await as(anna, 'update books set archived_at = now()');
   assert.equal((await as(bob, 'select * from recipes where owner = $1', [anna])).length, 0);
   await as(anna, 'update books set archived_at = null');
+});
+test('recept voorstellen voor een gedeeld boek', async () => {
+  const suggest = (u, d = '{"recipes":[]}') => as(u, `select public.suggest_recipe($1, 'Kaneel', 'lekker', $2::jsonb)`, [book, d]);
+  await assert.rejects(suggest(eve), /niet meer met je gedeeld/);
+  await assert.rejects(suggest(bob, JSON.stringify({ x: 'a'.repeat(300001) })), /te groot/);
+  await suggest(bob);
+  const [s] = await as(anna, 'select * from suggestions');
+  assert.deepEqual([s.title, s.owner, s.sender, s.status], ['Kaneel', anna, bob, 'pending']);
+  assert.equal(await count(eve, 'suggestions'), 0);
+  const answer = async (u) => (await as(u, 'select public.answer_suggestion($1, true) ok', [s.id]))[0].ok;
+  assert.equal(await answer(bob), false); // de afzender kan zijn eigen voorstel niet goedkeuren
+  await denied(as(bob, `update suggestions set status = 'accepted'`));
+  await denied(as(bob, `insert into suggestions (book_id, owner, sender, title, data) values ($1,$2,$3,'x','{}')`, [book, anna, bob]));
+  assert.equal(await answer(anna), true);
+  assert.equal(await answer(anna), false);
+  assert.equal((await as(bob, 'select status from suggestions'))[0].status, 'accepted');
 });
 test('vriendschapsverzoeken', async () => {
   const ask = (u, n) => as(u, 'select public.send_friend_request($1) s', [n]);

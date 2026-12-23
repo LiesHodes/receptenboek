@@ -31,6 +31,8 @@ const ICONS = {
   transfer: 'M8 4v13M4.500 13.500L8 17l3.500-3.500M16 20V7M12.500 10.500L16 7l3.500 3.500', edit: 'M4 20l1-4L16 5l3 3L8 19zM14 7l3 3', copy: 'M9 9h11v11H9zM5 15H4V4h11v1',
   share: 'M12 15V4M8 7.500L12 4l4 3.500M6 11H5v9h14v-9h-1', trash: 'M5 7h14M10 11v6M14 11v6M6.500 7l1 13h9l1-13M9 7V4h6v3', restore: 'M4 11a8 8 0 1 1 2.500 6.500M4 5v6h6',
   filter: 'M4 6h16M7 12h10M10 18h4', search: 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4', oven: 'M4 4h16v16H4zM4 9h16M7.500 12.500h9v4h-9zM8 6.500h.01M12 6.500h.01M16 6.500h.01',
+  clock: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2', eye: 'M2.500 12S6 5.500 12 5.500 21.500 12 21.500 12 18 18.500 12 18.500 2.500 12 2.500 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z',
+  eyeoff: 'M2.500 12S6 5.500 12 5.500 21.500 12 21.500 12 18 18.500 12 18.500 2.500 12 2.500 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM4 20L20 4',
   grip: 'M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01', star: 'M12 4l2.500 5.200 5.500.8-4 4 1 5.600-5-2.700-5 2.700 1-5.600-4-4 5.500-.8z', info: 'M12 11v6M12 7.500h.01M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z',
 };
 const NS = 'http://www.w3.org/2000/svg';
@@ -138,6 +140,19 @@ export function field(label, input, { hint, help: helpBtn } = {}) {
   return h('div', { class: 'field' }, h('div', { class: 'label-row' }, h('label', { for: id }, label), helpBtn), input, hint && h('small', { class: 'hint' }, hint));
 }
 export const input = (props = {}) => h('input', { type: 'text', autocomplete: 'off', ...props });
+/** Wachtwoordveld met een oogje. Geeft {input, el} terug. */
+export function password(props = {}) {
+  const el = input({ type: 'password', ...props });
+  const eye = iconButton('eye', 'Wachtwoord tonen', () => {
+    const show = el.type === 'password';
+    el.type = show ? 'text' : 'password';
+    eye.replaceChildren(icon(show ? 'eyeoff' : 'eye'));
+    eye.title = show ? 'Wachtwoord verbergen' : 'Wachtwoord tonen'; eye.setAttribute('aria-label', eye.title);
+    el.focus();
+  });
+  el.setAttribute('autocapitalize', 'none'); el.setAttribute('spellcheck', 'false');
+  return { input: el, el: h('div', { class: 'password' }, el, eye) };
+}
 export const number = (props = {}) => input({ inputmode: 'decimal', class: 'num', ...props });
 export const suffix = (el, text) => h('div', { class: 'suffix' }, el, h('span', { 'aria-hidden': 'true' }, text));
 export const select = (options, value, onchange, props = {}) => {

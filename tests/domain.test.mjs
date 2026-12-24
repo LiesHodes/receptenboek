@@ -117,3 +117,12 @@ test('eenheid aanpassen: aantal of gram blijft gelijk', () => {
   assert.equal(d.amountOf({ ...ei, amount: 9 }, 60), 2); // gram is leidend als ze niet kloppen
   assert.equal(d.amountOf(ei, null), 2);
 });
+
+test('filteren op basisrecept', () => {
+  const item = (id, base, is_base = false) => ({ recipe: { id, is_base }, name: id, categories: [], ingredients: [], rating: 0, base });
+  const items = [item('Vanille', 'room'), item('Mango', 'sorbet'), item('Los', null), item('room', null, true)];
+  const names = (base) => d.filterRecipes(items, { base }).map((i) => i.name);
+  assert.deepEqual(names('room'), ['room', 'Vanille']); // het basisrecept zelf hoort erbij
+  assert.deepEqual(names('geen'), ['Los']);
+  assert.equal(names('').length, 4);
+});

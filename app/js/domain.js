@@ -220,11 +220,12 @@ export function validateIngredients(rows, baseNames = []) {
 }
 
 // ---------- filteren ----------
-/** items: [{recipe, name, categories, ingredients, rating}] */
-export function filterRecipes(items, { q = '', category = '', ingredient = '', sort = 'name' } = {}) {
+/** items: [{recipe, name, categories, ingredients, rating, base}] ; base is het id van een basisrecept, of 'geen' */
+export function filterRecipes(items, { q = '', category = '', ingredient = '', base = '', sort = 'name' } = {}) {
   const nq = key(q);
   const out = items.filter((i) =>
     (!nq || key(i.name).includes(nq)) &&
+    (!base || (base === 'geen' ? !i.base && !i.recipe?.is_base : i.base === base || i.recipe?.id === base)) &&
     (!category || i.categories.some((c) => key(c) === key(category))) &&
     (!ingredient || i.ingredients.some((n) => key(n) === key(ingredient))));
   const byName = (a, b) => a.name.localeCompare(b.name, 'nl');

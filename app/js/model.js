@@ -41,6 +41,7 @@ export function filterItems(recipes) {
     return {
       recipe, name: recipe.name, categories: recipe.categories || [],
       rating: bestVersion(recipe, versions)?.rating || 0,
+      base: best(recipe)?.base_recipe_id || null,
       ingredients: uniqueNames(versions.flatMap((v) => compose(v, baseFor(v), recipe.is_base).rows.map((r) => r.name))),
     };
   });

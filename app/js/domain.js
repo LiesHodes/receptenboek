@@ -51,6 +51,14 @@ export function fmtUnit(n, unit) {
   const whole = Math.floor(q / 4);
   return `${n < 0 ? '-' : ''}${whole || ''}${['', '¼', '½', '¾'][q % 4]}`;
 }
+/** Hoeveelheid na omrekenen: gram en mL heel, de rest op kwarten; iets blijft altijd meer dan 0. */
+export function roundAmount(n, unit = 'gram') {
+  if (!Number.isFinite(n) || n === 0) return n;
+  const step = unit === 'gram' || unit === 'mL' ? 1 : 0.25;
+  const r = Math.round(Math.abs(n) / step) * step;
+  if (r > 0) return Math.sign(n) * r;
+  return step === 1 ? Math.sign(n) * Math.max(0.1, Math.round(Math.abs(n) * 10) / 10) : Math.sign(n) * step;
+}
 export const fmtCount = (n) => nl(Math.round(n * 10) / 10, 1);
 /** Voor invoervelden: exacter, zodat openen en opslaan een recept niet verandert. */
 export const fmtInput = (n) => (n == null || !Number.isFinite(n) ? '' : nl(Math.round(n * 1000) / 1000, 3));
@@ -177,6 +185,20 @@ export function conversions(name, grams, map) {
   return (map.get(key(name)) || []).map(({ unit, grams: g }) => `${fmtUnit(grams / g, unit)} ${unit}`).join(', ');
 }
 
+const fine = (n, d) => Math.round(n * 10 ** d) / 10 ** d;
+/** Het ingevoerde aantal van een ingrediënt (bijvoorbeeld 2 stuks). Oudere recepten bewaarden alleen gram. */
+export function amountOf(ing, factor) {
+  const n = ing.amount;
+  if (Number.isFinite(n) && (!factor || Math.abs(n * factor - ing.grams) <= 0.001 * Math.max(1, Math.abs(ing.grams)))) return n;
+  return factor > 0 ? fine(ing.grams / factor, 4) : null;
+}
+/** Past een ingrediënt aan op een nieuw gewicht per eenheid. keep: 'amount' (aantal blijft) of 'grams' (gram blijft). */
+export function applyUnit(ing, from, to, keep) {
+  const amount = amountOf(ing, from);
+  if (amount == null) return ing;
+  return keep === 'grams' ? { ...ing, amount: to > 0 ? fine(ing.grams / to, 4) : amount } : { ...ing, amount, grams: fine(amount * to, 6) };
+}
+
 // ---------- controle van invoer ----------
 /** rows: [{name, grams}] ; negatief mag alleen voor ingrediënten uit de basis. */
 export function validateIngredients(rows, baseNames = []) {
@@ -198,11 +220,12 @@ export function validateIngredients(rows, baseNames = []) {
 }
 
 // ---------- filteren ----------
-/** items: [{recipe, name, categories, ingredients, rating}] */
-export function filterRecipes(items, { q = '', category = '', ingredient = '', sort = 'name' } = {}) {
+/** items: [{recipe, name, categories, ingredients, rating, base}] ; base is het id van een basisrecept, of 'geen' */
+export function filterRecipes(items, { q = '', category = '', ingredient = '', base = '', sort = 'name' } = {}) {
   const nq = key(q);
   const out = items.filter((i) =>
     (!nq || key(i.name).includes(nq)) &&
+    (!base || (base === 'geen' ? !i.base && !i.recipe?.is_base : i.base === base || i.recipe?.id === base)) &&
     (!category || i.categories.some((c) => key(c) === key(category))) &&
     (!ingredient || i.ingredients.some((n) => key(n) === key(ingredient))));
   const byName = (a, b) => a.name.localeCompare(b.name, 'nl');

@@ -1,6 +1,6 @@
 // Onderdelen die op meerdere schermen terugkomen: ingrediëntentabel, deelvenster, kopiëren.
 import { h, dialog, formDialog, field, input, select, button, iconButton, choose, attempt, toast, go, confirm, icon } from '../ui.js';
-import { fmtG, tidy, rowSum, conversions } from '../domain.js';
+import { fmtG, fmtInput, tidy, rowSum, conversions } from '../domain.js';
 import * as model from '../model.js';
 import * as store from '../store.js';
 import * as cloud from '../cloud.js';
@@ -143,4 +143,17 @@ export function prepRows(items, { values = true, onchange = () => {} } = {}) {
     set,
     rows: () => [...box.children].map((row) => { const { name, value } = inputs.get(row); return { nameEl: name, valueEl: value, name: tidy(name.value), value: value ? value.value.trim() : '' }; }),
   };
+}
+
+/**
+ * Een ander gewicht per eenheid raakt recepten die in die eenheid zijn ingevoerd: vraag wat er gelijk moet blijven.
+ * Geeft 'amount', 'grams', 'none' (geen recepten) of undefined (geannuleerd).
+ */
+export async function askUnit({ ingredient, unit, from, to }, skip = null) {
+  const x = model.unitImpact(ingredient, unit, from, to, skip);
+  if (!x) return 'none';
+  const n = (v) => fmtInput(Math.round(v * 100) / 100);
+  return choose(`${tidy(ingredient)}: 1 ${unit} wordt ${fmtInput(to)} g`, `${x.recipes === 1 ? '1 recept is' : `${x.recipes} recepten zijn`} ingevoerd in ${unit}. Wat moet daar gelijk blijven? Voorbeeld uit ${x.name}: ${n(x.amount)} ${unit} is nu ${n(x.grams)} g.`, [
+    { value: 'amount', label: `Aantal ${unit} blijft gelijk`, text: `Het blijft ${n(x.amount)} ${unit} en wordt ${n(x.amount * to)} g.` },
+    { value: 'grams', label: 'Aantal gram blijft gelijk', text: `Het blijft ${n(x.grams)} g en wordt ${n(x.grams / to)} ${unit}.` }]);
 }

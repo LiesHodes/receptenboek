@@ -7,32 +7,37 @@ import { ingredientTable, shareDialog, suggestDialog, copyToMine, archiveItem, r
 
 const filters = new Map(); // per boek
 const scales = new Map(); // per recept: {version, size, count, advanced}
-const filterOf = (id) => { if (!filters.has(id)) filters.set(id, { q: '', category: '', ingredient: '', sort: 'name' }); return filters.get(id); };
+const filterOf = (id) => { if (!filters.has(id)) filters.set(id, { q: '', category: '', ingredient: '', base: '', sort: 'name' }); return filters.get(id); };
 export const setVersion = (recipeId, versionId) => scales.set(recipeId, { size: 'M', count: 1, advanced: null, version: versionId });
 
+/** Basisrecepten van het boek, met ook gearchiveerde die nog gebruikt worden: [[id, naam]]. */
+const uniqueBases = (bookId, items) => [...new Set([...model.basesOf(bookId).map((r) => r.id), ...items.map((i) => i.base)])].filter(Boolean)
+  .map((id) => [id, store.get('recipes', id)?.name]).filter(([, name]) => name).sort((a, b) => a[1].localeCompare(b[1], 'nl'));
 function recipeList(bookId, currentId, onpick) {
   const book = store.get('books', bookId);
   const f = filterOf(bookId);
   const recipes = model.recipesOf(bookId);
   const items = model.filterItems(recipes);
   const out = h('div', { class: 'recipe-list' });
-  const active = () => [f.category, f.ingredient, f.sort !== 'name'].filter(Boolean).length;
+  const active = () => [f.category, f.ingredient, f.base, f.sort !== 'name'].filter(Boolean).length;
   const count = h('span', { class: 'badge' });
+  const clear = button('Filters wissen', () => { Object.assign(f, { category: '', ingredient: '', base: '', sort: 'name' }); draw(); }, { kind: 'small', ico: 'close', class: 'btn small clear-filters' });
+  const bases = uniqueBases(bookId, items);
   const draw = () => {
-    count.hidden = !active(); count.textContent = active();
+    count.hidden = !active(); count.textContent = active(); clear.hidden = !active();
     const shown = filterRecipes(items, f);
     const row = (i) => h('a', { href: `#/boek/${bookId}/${i.recipe.id}`, class: i.recipe.id === currentId ? 'recipe-row current' : 'recipe-row', 'aria-current': i.recipe.id === currentId ? 'page' : null, onclick: () => onpick?.() },
       h('span', { class: 'recipe-name' }, i.name), i.categories.length > 0 && h('small', {}, i.categories.join(', ')), stars(i.rating));
-    const normal = shown.filter((i) => !i.recipe.is_base); const bases = shown.filter((i) => i.recipe.is_base);
-    fill(out, normal.map(row), bases.length > 0 && h('h3', { class: 'list-head' }, 'Basisrecepten'), bases.map(row),
-      !shown.length && h('p', { class: 'hint pad' }, recipes.length ? 'Geen recepten gevonden met deze filters.' : 'Er staan nog geen recepten in dit boek.'),
-      (active() > 0) && button('Filters wissen', () => { Object.assign(f, { category: '', ingredient: '', sort: 'name' }); draw(); }, { kind: 'small' }));
+    const normal = shown.filter((i) => !i.recipe.is_base); const baseItems = shown.filter((i) => i.recipe.is_base);
+    fill(out, normal.map(row), baseItems.length > 0 && h('h3', { class: 'list-head' }, 'Basisrecepten'), baseItems.map(row),
+      !shown.length && h('p', { class: 'hint pad' }, recipes.length ? 'Geen recepten gevonden met deze filters.' : 'Er staan nog geen recepten in dit boek.'));
   };
   draw();
   const openFilters = async () => {
     await dialog('Filteren en sorteren', (close) => [
       field('Categorie', select([['', 'Alle categorieën'], ...model.categoriesOf(bookId)], f.category, (v) => { f.category = v; draw(); })),
       field('Ingrediënt', select([['', 'Alle ingrediënten'], ...uniqueNames(items.flatMap((i) => i.ingredients))], f.ingredient, (v) => { f.ingredient = v; draw(); }), { hint: 'Zoekt in alle versies, ook in de gebruikte basis.' }),
+      bases.length > 0 && field('Basisrecept', select([['', 'Alle recepten'], ...bases, ['geen', 'Zonder basis']], f.base, (v) => { f.base = v; draw(); }), { hint: 'De basis van de beste versie telt.' }),
       field('Sorteren', select([['name', 'Op naam'], ['high', 'Score van hoog naar laag'], ['low', 'Score van laag naar hoog']], f.sort, (v) => { f.sort = v; draw(); }), { hint: 'De score van de beste versie telt.' }),
       h('div', { class: 'row end' }, button('Tonen', () => close(), { kind: 'primary' })),
     ]);
@@ -40,7 +45,7 @@ function recipeList(bookId, currentId, onpick) {
   return h('div', { class: 'list-pane' }, h('div', { class: 'search-row' },
     h('div', { class: 'search' }, icon('search'), input({ type: 'search', value: f.q, placeholder: 'Zoek een recept', 'aria-label': 'Zoek een recept', oninput: (e) => { f.q = e.target.value; draw(); } })),
     h('div', { class: 'with-badge' }, iconButton('filter', 'Filteren en sorteren', openFilters), count)),
-  !model.isMine(book) && button('Recept voorstellen', () => { onpick?.(); suggestDialog(book); }, { ico: 'plus', class: 'btn suggest' }), out);
+  !model.isMine(book) && button('Recept voorstellen', () => { onpick?.(); suggestDialog(book); }, { ico: 'plus', class: 'btn suggest' }), clear, out);
 }
 
 function advancedDialog(comp, isBase, current) {

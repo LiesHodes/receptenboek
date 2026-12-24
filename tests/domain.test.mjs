@@ -103,3 +103,26 @@ test('hoofdletter aan het begin van een zin', () => {
   assert.equal(type('meng alles. bak 25 min. zonder deksel! klaar?\nijs erbij, ca. twee bollen'), 'Meng alles. Bak 25 min. zonder deksel! Klaar?\nIJs erbij, ca. twee bollen');
   assert.equal(type('1.5 liter'), '1.5 liter');
 });
+
+test('afronden na omrekenen', () => {
+  assert.deepEqual([773.133, 2.5, -2.5, 0.4, 0.01, 0].map((n) => d.roundAmount(n)), [773, 3, -3, 0.4, 0.1, 0]);
+  assert.deepEqual([1.67, 0.05, 2].map((n) => d.roundAmount(n, 'stuks')), [1.75, 0.25, 2]);
+  assert.equal(d.roundAmount(12.4, 'mL'), 12);
+});
+test('eenheid aanpassen: aantal of gram blijft gelijk', () => {
+  const ei = { name: 'Ei', unit: 'stuks', amount: 2, grams: 120 };
+  assert.deepEqual(d.applyUnit(ei, 60, 53, 'amount'), { ...ei, grams: 106 });
+  assert.deepEqual(d.applyUnit(ei, 60, 48, 'grams'), { ...ei, amount: 2.5 });
+  assert.deepEqual(d.applyUnit({ name: 'Ei', unit: 'stuks', grams: 159 }, 53, 60, 'amount'), { name: 'Ei', unit: 'stuks', grams: 180, amount: 3 }); // ouder recept
+  assert.equal(d.amountOf({ ...ei, amount: 9 }, 60), 2); // gram is leidend als ze niet kloppen
+  assert.equal(d.amountOf(ei, null), 2);
+});
+
+test('filteren op basisrecept', () => {
+  const item = (id, base, is_base = false) => ({ recipe: { id, is_base }, name: id, categories: [], ingredients: [], rating: 0, base });
+  const items = [item('Vanille', 'room'), item('Mango', 'sorbet'), item('Los', null), item('room', null, true)];
+  const names = (base) => d.filterRecipes(items, { base }).map((i) => i.name);
+  assert.deepEqual(names('room'), ['room', 'Vanille']); // het basisrecept zelf hoort erbij
+  assert.deepEqual(names('geen'), ['Los']);
+  assert.equal(names('').length, 4);
+});

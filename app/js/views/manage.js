@@ -3,7 +3,7 @@ import { h, button, iconButton, menuButton, field, input, number, suffix, select
 import { key, tidy, UNITS, fmtInput, parseNum } from '../domain.js';
 import * as model from '../model.js';
 import * as store from '../store.js';
-import { removeBook, removeRecipe } from './shared.js';
+import { removeBook, removeRecipe, askUnit } from './shared.js';
 
 const redraw = () => dispatchEvent(new Event('hertekenen'));
 
@@ -72,6 +72,8 @@ export function archiveView() {
 }
 
 // ---------- eenheden ----------
+/** Voor een eenheid verdwijnt: het ingevoerde aantal vastleggen, zodat recepten het blijven weten. */
+const remember = (u) => ({ ingredient: u.ingredient, unit: u.unit, from: u.grams, to: u.grams, keep: 'grams' });
 export function unitsView() {
   const units = model.myUnits().sort((a, b) => a.ingredient.localeCompare(b.ingredient, 'nl') || a.unit.localeCompare(b.unit));
   const edit = (u) => {
@@ -83,12 +85,19 @@ export function unitsView() {
       if (!row.ingredient) throw new Error('Vul een ingrediënt in.');
       if (!(row.grams > 0)) throw new Error('Vul een gewicht boven 0 in.');
       if (units.some((x) => x.id !== u?.id && x.unit === row.unit && key(x.ingredient) === key(row.ingredient))) throw new Error('Deze omrekening bestaat al.');
-      await model.put('units', { ...(u || { id: model.newId(), owner: store.me() }), ...row });
+      const same = u && u.unit === row.unit && key(u.ingredient) === key(row.ingredient);
+      const change = { ...row, from: same ? u.grams : null, to: row.grams };
+      change.keep = await askUnit(change);
+      if (!change.keep) throw new Error('Nog niet opgeslagen. Kies wat gelijk moet blijven.');
+      const ops = [{ table: 'units', row: { ...(u || { id: model.newId(), owner: store.me() }), ...row } },
+        ...model.unitVersionOps([...(u && !same ? [remember(u)] : []), change])];
+      if (change.keep !== 'none') toast('De eenheid en de recepten zijn bijgewerkt.');
+      await store.write(ops);
     } });
   };
-  return { title: 'Eenheden', nav: 'eenheden', actions: [help('Eenheden', 'Leg vast hoeveel gram een stuk, eetlepel, theelepel, snufje of milliliter van een ingrediënt weegt.', 'De app toont die omrekening daarna onder het ingrediënt, in al je receptenboeken.'), iconButton('plus', 'Nieuwe eenheid', () => edit(null))],
+  return { title: 'Eenheden', nav: 'eenheden', actions: [help('Eenheden', 'Leg vast hoeveel gram een stuk, eetlepel, theelepel, snufje of milliliter van een ingrediënt weegt.', 'De app toont die omrekening daarna onder het ingrediënt, in al je receptenboeken.', 'Verander je een gewicht, dan vraagt de app of in je recepten het aantal of het gewicht gelijk moet blijven. Recepten die in gram zijn ingevoerd, veranderen niet.'), iconButton('plus', 'Nieuwe eenheid', () => edit(null))],
     body: h('div', { class: 'narrow stack' }, units.length ? h('div', { class: 'panel rows' }, units.map((u) => h('div', { class: 'line' }, h('span', {}, h('strong', {}, u.ingredient), h('small', {}, `1 ${u.unit} = ${fmtInput(u.grams)} g`)), iconButton('edit', 'Bewerken', () => edit(u)),
-      iconButton('trash', 'Verwijderen', async () => { await store.write([{ table: 'units', id: u.id }]); toast('De omrekening is verwijderd.', { action: 'Ongedaan maken', onaction: () => model.put('units', u) }); }))))
+      iconButton('trash', 'Verwijderen', async () => { await store.write([...model.unitVersionOps([remember(u)]), { table: 'units', id: u.id }]); toast('De omrekening is verwijderd.', { action: 'Ongedaan maken', onaction: () => model.put('units', u) }); }))))
       : h('p', { class: 'hint' }, 'Nog geen omrekeningen. Je kunt ze hier toevoegen, of tijdens het invoeren van een recept.'), button('Nieuwe eenheid', () => edit(null), { ico: 'plus' })) };
 }
 

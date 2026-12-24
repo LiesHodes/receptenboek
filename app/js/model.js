@@ -30,9 +30,10 @@ export const categoriesOf = (bookId) => uniqueNames([
   ...(store.get('books', bookId)?.categories || []),
   ...allRecipesOf(bookId).flatMap((r) => r.categories || []),
 ]);
+/** Voorstellen bij het typen: alleen uit het eigen account, niet uit wat anderen met je delen. */
 export const ingredientNames = () => uniqueNames([
-  ...store.all('recipe_versions').flatMap((v) => v.ingredients.map((i) => i.name)),
-  ...store.all('units').map((u) => u.ingredient),
+  ...store.all('recipe_versions').filter(mine).flatMap((v) => v.ingredients.map((i) => i.name)),
+  ...myUnits().map((u) => u.ingredient),
 ]);
 /** Gegevens om op te filteren; het ingrediëntenfilter kijkt naar alle versies en hun basis. */
 export function filterItems(recipes) {
@@ -46,8 +47,8 @@ export function filterItems(recipes) {
     };
   });
 }
-/** Eigen eenheden gaan voor die van iemand die iets met je deelt. */
-export const units = () => unitMap(store.all('units').sort((a, b) => mine(b) - mine(a)));
+/** Bij een gedeeld recept gelden de eenheden van de eigenaar, zodat 2 stuks daar ook 2 stuks blijft. */
+export const units = (owner = store.me()) => unitMap([...store.all('units').filter((u) => u.owner === owner), ...myUnits()]);
 export const myUnits = () => store.all('units').filter(mine);
 
 export const usersOfBase = (recipeId) => {
@@ -151,13 +152,31 @@ export function unitVersionOps(changes, skip = null) {
   return [...rows.values()].map((row) => ({ table: 'recipe_versions', row }));
 }
 /** Voor de vraag aan de gebruiker: om hoeveel recepten gaat het, met een voorbeeld. */
-export function unitImpact(ingredient, unit, from, to, skip = null) {
-  const uses = unitUses(ingredient, unit, skip).map((v) => ({ v, i: v.ingredients.find((x) => x.unit === unit && key(x.name) === key(ingredient)) }))
+export function unitImpact({ ingredient, unit, from, to }, { skip = null, data = null } = {}) {
+  const versions = data ? data.recipe_versions.filter((v) => v.ingredients.some((i) => i.unit === unit && key(i.name) === key(ingredient))) : unitUses(ingredient, unit, skip);
+  const uses = versions.map((v) => ({ v, i: v.ingredients.find((x) => x.unit === unit && key(x.name) === key(ingredient)) }))
     .filter(({ i }) => { const n = amountOf(i, from); return n != null && Math.abs(n * to - i.grams) > 0.001; });
   const [found] = uses;
   if (!found) return null;
-  return { recipes: new Set(uses.map(({ v }) => v.recipe_id)).size, name: store.get('recipes', found.v.recipe_id)?.name || '', amount: amountOf(found.i, from), grams: found.i.grams };
+  return { recipes: new Set(uses.map(({ v }) => v.recipe_id)).size, name: (data ? data.recipes.find((r) => r.id === found.v.recipe_id) : store.get('recipes', found.v.recipe_id))?.name || '', amount: amountOf(found.i, from), grams: found.i.grams };
 }
+/** Vergelijkt eenheden van een ander met de eigen: nieuw, of dezelfde eenheid met een ander gewicht. */
+export function unitDiff(units = []) {
+  const fresh = []; const conflicts = []; const seen = new Set();
+  for (const { ingredient, unit, grams } of units) {
+    const k = `${key(ingredient)}|${unit}`;
+    if (seen.has(k) || !(grams > 0)) continue;
+    seen.add(k);
+    const own = unitGrams(ingredient, unit);
+    if (own == null) fresh.push({ ingredient: tidy(ingredient), unit, grams });
+    else if (Math.abs(own - grams) > 1e-6) conflicts.push({ ingredient: tidy(ingredient), unit, grams, own });
+  }
+  return { fresh, conflicts };
+}
+/** plan: {add: nieuwe eenheden, take: overgenomen gewichten [{ingredient, unit, grams, own, keep}], align: alleen voor kopieën}. */
+const planOps = (plan) => [...unitOps([...plan.add, ...plan.take]),
+  ...unitVersionOps(plan.take.map((t) => ({ ingredient: t.ingredient, unit: t.unit, from: t.own, to: t.grams, keep: t.keep })))];
+export const applyUnitPlan = (plan) => store.write(planOps(plan));
 export const unitGrams = (ingredient, unit) => myUnits().find((u) => key(u.ingredient) === key(ingredient) && u.unit === unit)?.grams ?? null;
 
 // ---------- categorieën ----------
@@ -190,8 +209,9 @@ const freeName = (name, taken) => {
 /**
  * Maakt nieuwe rijen met nieuwe id's van de opgegeven gegevens.
  * data: {books, recipes, recipe_versions, units}; targetBook: recepten in dit bestaande boek zetten.
+ * plan: keuzes over eenheden (zie unitDiff); zonder plan blijven eigen eenheden staan en komen alleen nieuwe erbij.
  */
-export async function cloneIn(data, targetBook = null) {
+export async function cloneIn(data, targetBook = null, plan = null) {
   const ids = new Map();
   const fresh = (id) => { if (!ids.has(id)) ids.set(id, newId()); return ids.get(id); };
   const taken = store.all('books').filter(mine).map((b) => b.name);
@@ -210,18 +230,23 @@ export async function cloneIn(data, targetBook = null) {
     } });
   }
   const known = new Set(data.recipes.map((r) => r.id));
+  const choice = plan || { add: unitDiff(data.units).fresh, take: [], align: [] };
+  ops.push(...planOps(choice));
+  const id = (name, unit) => `${key(name)}|${unit}`;
+  const theirs = new Map((data.units || []).map((u) => [id(u.ingredient, u.unit), u.grams]));
+  const ours = new Map([...myUnits(), ...choice.add, ...choice.take].map((u) => [id(u.ingredient, u.unit), u.grams]));
+  const keep = new Map(choice.align.map((a) => [id(a.ingredient, a.unit), a.keep]));
+  // Andere omrekening dan de maker: aantal of gewicht aanpassen, zodat die twee blijven kloppen.
+  const convert = (i) => {
+    const k = i.unit && id(i.name, i.unit); const from = k && theirs.get(k);
+    return from ? applyUnit(i, from, ours.get(k) ?? from, keep.get(k) === 'amount' ? 'amount' : 'grams') : i;
+  };
   for (const v of data.recipe_versions) {
     if (!known.has(v.recipe_id)) continue;
     ops.push({ table: 'recipe_versions', row: {
-      ...v, id: fresh(v.id), owner: store.me(), recipe_id: fresh(v.recipe_id),
+      ...v, id: fresh(v.id), owner: store.me(), recipe_id: fresh(v.recipe_id), ingredients: v.ingredients.map(convert),
       base_recipe_id: known.has(v.base_recipe_id) ? fresh(v.base_recipe_id) : null,
     } });
-  }
-  const mineUnits = new Set(myUnits().map((u) => `${key(u.ingredient)}|${u.unit}`));
-  for (const u of data.units || []) {
-    const k = `${key(u.ingredient)}|${u.unit}`;
-    if (!mineUnits.has(k)) ops.push({ table: 'units', row: { ...u, id: newId(), owner: store.me() } });
-    mineUnits.add(k);
   }
   await store.write(ops);
   return { bookId: ops.find((o) => o.table === 'books')?.row.id || targetBook?.id, recipeId: ops.find((o) => o.table === 'recipes' && !o.row.is_base)?.row.id };
@@ -240,7 +265,8 @@ export function bundle({ bookId, recipeId }) {
   const used = new Set(versions.flatMap((v) => v.ingredients.map((i) => key(i.name))));
   return {
     books: bookId ? [{ ...store.get('books', bookId), archived_at: null }] : [],
-    recipes, recipe_versions: versions, units: store.all('units').filter((u) => used.has(key(u.ingredient))),
+    // Alleen de eenheden van de maker; die van jezelf of van anderen horen er niet bij.
+    recipes, recipe_versions: versions, units: store.all('units').filter((u) => u.owner === recipes[0]?.owner && used.has(key(u.ingredient))),
   };
 }
 export const backup = () => ({

@@ -141,7 +141,7 @@ export function recipePane(recipe, book, redraw) {
         isMine ? h('button', { type: 'button', class: 'rate', 'aria-label': 'Beoordelen', title: 'Beoordelen', onclick: async () => { const r = await ratingDialog(version); if (r != null) attempt(() => model.put('recipe_versions', { ...version, rating: r })); } }, stars(version.rating, { empty: true })) : stars(version.rating))),
     base && h('p', { class: 'hint' }, 'Met basis ', isMine ? h('a', { href: `#/boek/${base.recipe.book_id}/${base.recipe.id}` }, base.name) : base.name, `, versie ${base.number}${base.recipe.best_version_id === base.version.id ? ' (beste versie)' : ' (nieuwste versie)'}.`),
     version.base_recipe_id && !base && note('De basis van dit recept is niet beschikbaar. De tabel toont alleen het recept zelf.'),
-    ingredientTable(comp),
+    ingredientTable(comp, { units: model.units(recipe.owner) }),
     h('div', { class: 'row' }, button('Toevoegen aan lijst', addToList, { ico: 'list' }), button('Kopieer als tekst', () => copyText(recipeText({ name: recipe.name, number: index + 1, count: versions.length, comp, oven: prepLine(version.oven), steps: version.steps, notes: version.notes })), { ico: 'copy' })),
     prep.length > 0 && h('section', { class: 'panel prep' }, h('h3', {}, icon(isOven(version.oven) ? 'oven' : 'clock'), prepLabel(version.oven)), h('dl', {}, prep.map((i) => [h('dt', {}, i.name), h('dd', {}, i.value)]))),
     version.steps.length > 0 && h('section', { class: 'panel' }, h('h3', {}, 'Stappenplan'), h('ol', { class: 'steps' }, version.steps.map((s) => h('li', {}, s)))),

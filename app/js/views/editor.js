@@ -286,7 +286,7 @@ export function editorView(bookId, recipeId, versionId) {
       const from = model.unitGrams(u.ingredient, u.unit);
       if (from != null && fmtInput(from) === fmtInput(u.grams)) continue;
       const c = { ingredient: u.ingredient, unit: u.unit, from, to: u.grams };
-      c.keep = await askUnit(c, isNew || mode === 'version' || mode === 'copy' ? null : v.id);
+      c.keep = await askUnit(c, { skip: isNew || mode === 'version' || mode === 'copy' ? null : v.id });
       if (!c.keep) return;
       unitChanges.push(c);
     }

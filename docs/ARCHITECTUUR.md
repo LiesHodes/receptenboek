@@ -49,4 +49,5 @@ recepten in IndexedDB         <----------------------------------->  accounts + 
 - **Basis**: een recept onthoudt welke basis erbij hoort en hoeveel gram. De app rekent met de beste versie van die basis, of anders met de nieuwste.
 - **Afronden** gebeurt op het scherm: gram en mL op hele getallen, stuks, el, tl en snufjes op kwarten. Omrekenen in het bewerkscherm rondt de ingevulde hoeveelheden wel echt af.
 - **Eenheden**: een ingrediënt bewaart `grams`, en bij een andere eenheid ook `unit` en het ingevoerde `amount`. Bij een nieuw gewicht per eenheid kiest de gebruiker welke van de twee gelijk blijft.
+- **Eenheden bij delen**: een gedeeld recept gebruikt de eenheden van de eigenaar. Bij accepteren, kopiëren of een voorstel kiest de ontvanger wat er wordt overgenomen (`unitDiff`, `unitPlan`); per ingrediënt en eenheid bestaat er altijd maar één eigen gewicht.
 - **Versienummers** volgen uit de datums, dus er ontstaan geen gaten.

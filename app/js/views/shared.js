@@ -50,7 +50,10 @@ export function shareDialog({ book, recipe }) {
 /** Kopie maken van een (gedeeld) boek of recept in de eigen verzameling. */
 export async function copyToMine({ book, recipe }) {
   if (book) {
-    const r = await attempt(() => model.cloneIn(model.bundle({ bookId: book.id })), 'Het boek staat nu bij je eigen boeken.');
+    const data = model.bundle({ bookId: book.id });
+    const plan = await unitPlan(data, model.username(book.owner), { copy: true });
+    if (!plan) return;
+    const r = await attempt(() => model.cloneIn(data, null, plan), 'Het boek staat nu bij je eigen boeken.');
     if (r) go(`boek/${r.bookId}`);
     return;
   }
@@ -58,7 +61,10 @@ export async function copyToMine({ book, recipe }) {
   if (!targets.length) { toast('Maak eerst een eigen receptenboek aan.', { error: true }); return; }
   const id = targets.length === 1 ? targets[0].id : await choose('Kopiëren naar', null, targets.map((b) => ({ value: b.id, label: b.name })));
   if (!id) return;
-  const r = await attempt(() => model.cloneIn(model.bundle({ recipeId: recipe.id }), store.get('books', id)), 'Het recept is gekopieerd.');
+  const data = model.bundle({ recipeId: recipe.id });
+  const plan = await unitPlan(data, model.username(recipe.owner), { copy: true });
+  if (!plan) return;
+  const r = await attempt(() => model.cloneIn(data, store.get('books', id), plan), 'Het recept is gekopieerd.');
   if (r) go(`boek/${id}/${r.recipeId || ''}`);
 }
 
@@ -149,11 +155,51 @@ export function prepRows(items, { values = true, onchange = () => {} } = {}) {
  * Een ander gewicht per eenheid raakt recepten die in die eenheid zijn ingevoerd: vraag wat er gelijk moet blijven.
  * Geeft 'amount', 'grams', 'none' (geen recepten) of undefined (geannuleerd).
  */
-export async function askUnit({ ingredient, unit, from, to }, skip = null) {
-  const x = model.unitImpact(ingredient, unit, from, to, skip);
+export async function askUnit(change, { skip = null, data = null } = {}) {
+  const { ingredient, unit, to } = change;
+  const x = model.unitImpact(change, { skip, data });
   if (!x) return 'none';
   const n = (v) => fmtInput(Math.round(v * 100) / 100);
-  return choose(`${tidy(ingredient)}: 1 ${unit} wordt ${fmtInput(to)} g`, `${x.recipes === 1 ? '1 recept is' : `${x.recipes} recepten zijn`} ingevoerd in ${unit}. Wat moet daar gelijk blijven? Voorbeeld uit ${x.name}: ${n(x.amount)} ${unit} is nu ${n(x.grams)} g.`, [
+  return choose(`${tidy(ingredient)}: 1 ${unit} wordt ${fmtInput(to)} g`, `${data ? 'In de kopie: ' : ''}${x.recipes === 1 ? '1 recept is' : `${x.recipes} recepten zijn`} ingevoerd in ${unit}. Wat moet daar gelijk blijven? Voorbeeld uit ${x.name}: ${n(x.amount)} ${unit} is nu ${n(x.grams)} g.`, [
     { value: 'amount', label: `Aantal ${unit} blijft gelijk`, text: `Het blijft ${n(x.amount)} ${unit} en wordt ${n(x.amount * to)} g.` },
     { value: 'grams', label: 'Aantal gram blijft gelijk', text: `Het blijft ${n(x.grams)} g en wordt ${n(x.grams / to)} ${unit}.` }]);
+}
+
+/**
+ * Vraagt welke eenheden van een ander je overneemt. Bij een eenheid die je zelf al hebt met een ander gewicht
+ * kies je welke geldt; zo ontstaan er nooit twee. Geeft een plan voor model.cloneIn of applyUnitPlan, of undefined.
+ */
+export async function unitPlan(data, from, { copy = false } = {}) {
+  const { fresh, conflicts } = model.unitDiff(data.units);
+  if (!fresh.length && !conflicts.length) return { add: [], take: [], align: [] };
+  const skip = new Set(); const take = new Set();
+  const gram = (n) => `${fmtInput(n)} g`;
+  return formDialog('Eenheden overnemen', () => [
+    h('p', { class: 'hint' }, `${from} gebruikt in deze recepten eigen eenheden. Kies wat je wilt overnemen.`),
+    fresh.length > 0 && h('fieldset', { class: 'check-list' }, h('legend', {}, 'Nieuw voor jou'), fresh.map((u) => h('label', {}, h('input', { type: 'checkbox', checked: true, onchange: (e) => (e.target.checked ? skip.delete(u) : skip.add(u)) }), `${u.ingredient}: 1 ${u.unit} = ${gram(u.grams)}`))),
+    conflicts.length > 0 && [h('strong', {}, 'Heb je al, met een ander gewicht'), conflicts.map((u) => field(`${u.ingredient}, 1 ${u.unit}`,
+      select([['own', `Van mij: ${gram(u.own)}`], ['theirs', `Van ${from}: ${gram(u.grams)}`]], 'own', (v) => (v === 'theirs' ? take.add(u) : take.delete(u)))))],
+  ], { submit: copy ? 'Verder' : 'Overnemen', onsubmit: async () => {
+    const plan = { add: fresh.filter((u) => !skip.has(u)), take: [], align: [] };
+    for (const u of conflicts) {
+      const theirs = take.has(u);
+      if (!theirs && !copy) continue;
+      // Overnemen raakt je eigen recepten; je eigen gewicht houden raakt de kopie.
+      const keep = theirs ? await askUnit({ ingredient: u.ingredient, unit: u.unit, from: u.own, to: u.grams })
+        : await askUnit({ ingredient: u.ingredient, unit: u.unit, from: u.grams, to: u.own }, { data });
+      if (!keep) throw new Error(`Kies nog wat bij ${u.ingredient} gelijk moet blijven.`);
+      (theirs ? plan.take : plan.align).push({ ...u, keep });
+    }
+    return plan;
+  } });
+}
+/** Na accepteren, of later via het menu van een gedeeld boek of recept. */
+export async function takeUnits({ book, recipe }, { quiet = false } = {}) {
+  const item = book || recipe;
+  const data = item && model.bundle(book ? { bookId: book.id } : { recipeId: recipe.id });
+  if (!data) return;
+  const { fresh, conflicts } = model.unitDiff(data.units);
+  if (!fresh.length && !conflicts.length) { if (!quiet) toast('Er zijn geen andere eenheden om over te nemen.'); return; }
+  const plan = await unitPlan(data, model.username(item.owner));
+  if (plan) await attempt(() => model.applyUnitPlan(plan), plan.add.length || plan.take.length ? 'De eenheden zijn overgenomen.' : 'Je eenheden zijn niet veranderd.');
 }

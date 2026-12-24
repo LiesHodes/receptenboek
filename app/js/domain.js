@@ -143,6 +143,13 @@ export function portionGrams(size, { portions = null, own = null, total = 0 } = 
   const factor = size === 'S' ? 1 - (p.pct?.S ?? 25) / 100 : size === 'L' ? 1 + (p.pct?.L ?? 10) / 100 : 1;
   return m * factor;
 }
+/** Standaardporties van een boek in het kort: vaste gewichten, of het verschil met het recept zelf (M). */
+export function portionSummary(portions) {
+  const p = portions || DEFAULT_PORTIONS;
+  if (p.mode === 'fixed' && Number(p.grams?.M) > 0) return SIZES.map((s) => [s, `${fmtG(portionGrams(s, { portions: p }))} g`]);
+  const pct = (n, sign) => (n > 0 ? `${sign}${fmtInput(n)}%` : '100%');
+  return [['S', pct(p.pct?.S ?? 25, '-')], ['M', '100%'], ['L', pct(p.pct?.L ?? 10, '+')]];
+}
 export function portionSource(size, { portions = null, own = null } = {}) {
   const p = portions || DEFAULT_PORTIONS;
   if (Number(own?.[size]) > 0) return 'recept';

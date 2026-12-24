@@ -4,7 +4,7 @@ import { DEFAULT_PORTIONS, SIZE_LABELS, fmtInput, parseNum, tidy, key, prepDefau
 import * as model from '../model.js';
 import * as store from '../store.js';
 import * as cloud from '../cloud.js';
-import { shareDialog, suggestDialog, prepRows, copyToMine, archiveItem, removeBook } from './shared.js';
+import { shareDialog, suggestDialog, prepRows, copyToMine, takeUnits, archiveItem, removeBook } from './shared.js';
 
 const plural = (n) => `${n} ${n === 1 ? 'recept' : 'recepten'}`;
 
@@ -35,10 +35,10 @@ export function booksView() {
   }
   if (shared.length) {
     body.push(h('h2', { class: 'section' }, 'Gedeeld met mij'), h('div', { class: 'cards' }, shared.map(({ s, book, recipe }) => {
-      if (book) return card(book, [{ ico: 'plus', label: 'Recept voorstellen', run: () => suggestDialog(book) }, { ico: 'copy', label: 'Kopiëren naar mijn boeken', run: () => copyToMine({ book }) }, stop(s)], `Van ${model.username(s.owner)}`);
+      if (book) return card(book, [{ ico: 'plus', label: 'Recept voorstellen', run: () => suggestDialog(book) }, { ico: 'copy', label: 'Kopiëren naar mijn boeken', run: () => copyToMine({ book }) }, { ico: 'scale', label: 'Eenheden overnemen', run: () => takeUnits({ book }) }, stop(s)], `Van ${model.username(s.owner)}`);
       return h('article', { class: 'book-card c-nacht' },
         recipe ? h('a', { class: 'book-link', href: `#/gedeeld/${recipe.id}` }, h('h2', {}, recipe.name)) : h('div', { class: 'book-link' }, h('h2', {}, s.title)),
-        menuButton(`Opties voor ${s.title}`, () => [recipe && { ico: 'copy', label: 'Kopiëren naar mijn boeken', run: () => copyToMine({ recipe }) }, stop(s)], { cls: 'on-color' }),
+        menuButton(`Opties voor ${s.title}`, () => [recipe && { ico: 'copy', label: 'Kopiëren naar mijn boeken', run: () => copyToMine({ recipe }) }, recipe && { ico: 'scale', label: 'Eenheden overnemen', run: () => takeUnits({ recipe }) }, stop(s)], { cls: 'on-color' }),
         h('div', { class: 'book-body' }, h('p', { class: 'count' }, s.book_id ? 'Receptenboek' : 'Los recept'), h('p', { class: 'hint' }, recipe ? `Van ${model.username(s.owner)}` : 'Op dit moment niet beschikbaar.')));
     })));
   }

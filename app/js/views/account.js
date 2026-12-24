@@ -3,8 +3,8 @@ import { h, button, iconButton, field, input, password, help, empty, go, fill, f
 import * as model from '../model.js';
 import * as cloud from '../cloud.js';
 import * as store from '../store.js';
-import { ingredientTable } from './shared.js';
-import { prepLine } from '../domain.js';
+import { ingredientTable, takeUnits, unitPlan } from './shared.js';
+import { prepLine, unitMap } from '../domain.js';
 
 const NAME_RE = /^[A-Za-z0-9._-]{3,30}$/;
 const logo = () => h('img', { src: './icons/icon.svg', alt: '', class: 'logo', width: 112, height: 112 });
@@ -111,7 +111,9 @@ export function notificationsView() {
       return h('div', { class: 'line' }, h('span', {}, h('strong', {}, s.title), h('small', {}, `Van ${model.username(s.sender)} voor ${book?.name || 'je boek'}`), s.note && h('small', {}, `"${s.note}"`)),
         button('Bekijken', () => viewSuggestion(s, book), { kind: 'small' }));
     }))],
-    shares.length > 0 && [h('h2', { class: 'section' }, 'Recepten en receptenboeken'), h('div', { class: 'panel rows' }, shares.map((s) => line(s.title, `${s.book_id ? 'Receptenboek' : 'Recept'} van ${model.username(s.owner)}`, () => attempt(() => cloud.acceptShare(s.id), `${s.title} staat nu bij "Gedeeld met mij".`), () => attempt(() => cloud.removeShare(s.id)))))]) };
+    shares.length > 0 && [h('h2', { class: 'section' }, 'Recepten en receptenboeken'), h('div', { class: 'panel rows' }, shares.map((s) => line(s.title, `${s.book_id ? 'Receptenboek' : 'Recept'} van ${model.username(s.owner)}`, async () => {
+      if (await attempt(async () => { await cloud.acceptShare(s.id); return true; }, `${s.title} staat nu bij "Gedeeld met mij".`)) await takeUnits({ book: s.book_id && store.get('books', s.book_id), recipe: s.recipe_id && store.get('recipes', s.recipe_id) }, { quiet: true });
+    }, () => attempt(() => cloud.removeShare(s.id)))))]) };
 }
 
 /** Een voorstel bekijken en daarna in het boek zetten of afwijzen. */
@@ -121,15 +123,17 @@ async function viewSuggestion(s, book) {
   const answer = await dialog(s.title, (close) => [
     h('p', { class: 'hint' }, `${model.username(s.sender)} stelt dit recept voor in ${book?.name || 'je boek'}. Accepteer je het, dan komt er een kopie in je boek die jij kunt aanpassen.`),
     s.note && h('p', { class: 'pre' }, s.note),
-    p ? [ingredientTable(p.comp), prepLine(p.version.oven) && h('p', {}, prepLine(p.version.oven)),
+    p ? [ingredientTable(p.comp, { units: unitMap(data.units) }), prepLine(p.version.oven) && h('p', {}, prepLine(p.version.oven)),
       p.version.steps.length > 0 && h('ol', { class: 'steps' }, p.version.steps.map((x) => h('li', {}, x))), p.version.notes && h('p', { class: 'pre' }, p.version.notes)]
       : h('p', { class: 'error-text' }, 'Dit voorstel bevat geen leesbaar recept.'),
     h('div', { class: 'row end' }, button('Afwijzen', () => close('no'), { kind: 'danger-text' }), p && book && button('In boek zetten', () => close('yes'), { kind: 'primary' }))]);
   if (!answer) return;
+  const plan = answer === 'yes' ? await unitPlan(data, model.username(s.sender), { copy: true }) : null;
+  if (answer === 'yes' && !plan) return;
   await attempt(async () => {
     const accept = answer === 'yes';
     if (!(await cloud.answerSuggestion(s.id, accept))) throw new Error('Dit voorstel is al behandeld.');
-    if (accept) await model.cloneIn(data, store.get('books', book.id) || book);
+    if (accept) await model.cloneIn(data, store.get('books', book.id) || book, plan);
     toast(accept ? `${s.title} staat nu in ${book.name}.` : 'Het voorstel is afgewezen.');
   });
 }

@@ -47,5 +47,6 @@ recepten in IndexedDB         <----------------------------------->  accounts + 
 ## Rekenregels
 - **Portiegrootte**: eerst de maten van het recept zelf, dan de vaste maten van het boek, anders percentages van het totaalgewicht (standaard klein 25% minder, groot 10% meer).
 - **Basis**: een recept onthoudt welke basis erbij hoort en hoeveel gram. De app rekent met de beste versie van die basis, of anders met de nieuwste.
-- **Afronden** gebeurt alleen op het scherm: gram en mL op hele getallen, stuks, el, tl en snufjes op kwarten. De ingevoerde waarde blijft bewaard.
+- **Afronden** gebeurt op het scherm: gram en mL op hele getallen, stuks, el, tl en snufjes op kwarten. Omrekenen in het bewerkscherm rondt de ingevulde hoeveelheden wel echt af.
+- **Eenheden**: een ingrediënt bewaart `grams`, en bij een andere eenheid ook `unit` en het ingevoerde `amount`. Bij een nieuw gewicht per eenheid kiest de gebruiker welke van de twee gelijk blijft.
 - **Versienummers** volgen uit de datums, dus er ontstaan geen gaten.

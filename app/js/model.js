@@ -1,7 +1,7 @@
 // Bewerkingen op receptenboeken: alles wat meer is dan één rij lezen of schrijven.
 import * as store from './store.js';
 import {
-  key, tidy, sortVersions, bestVersion, compose, uniqueNames, DEFAULT_PORTIONS, unitMap, prepLine, prepItems,
+  key, tidy, sortVersions, bestVersion, compose, uniqueNames, DEFAULT_PORTIONS, unitMap, applyUnit, amountOf, prepLine, prepItems,
 } from './domain.js';
 
 export const newId = () => crypto.randomUUID();
@@ -103,8 +103,8 @@ export function deleteVersion(recipe, version) {
  *       'rename' (hele recept hernoemen + deze versie), 'move' (alleen deze versie), 'copy' (kopie onder nieuwe naam)
  * Geeft {recipe, version} terug.
  */
-export async function saveEdit({ mode, recipe, version, name, categories, isBest, unitRows = [] }) {
-  const ops = unitOps(unitRows);
+export async function saveEdit({ mode, recipe, version, name, categories, isBest, unitRows = [], unitChanges = [] }) {
+  const ops = [...unitOps(unitRows), ...unitVersionOps(unitChanges, mode === 'edit' || mode === 'rename' || mode === 'move' ? version.id : null)];
   const existing = findRecipe(recipe.book_id, name, recipe.is_base);
   const other = existing && existing.id !== recipe.id ? existing : null;
   let target = recipe;
@@ -135,7 +135,29 @@ function unitOps(rows) {
     return [{ table: 'units', row: { ...(old || { id: newId(), owner: store.me(), unit }), ingredient: old?.ingredient || tidy(ingredient), grams } }];
   });
 }
-export const saveUnits = (rows) => store.write(unitOps(rows));
+/** Eigen versies waarin dit ingrediënt in deze eenheid is ingevoerd. */
+export function unitUses(ingredient, unit, skip = null) {
+  return store.all('recipe_versions').filter((v) => mine(v) && v.id !== skip)
+    .filter((v) => v.ingredients.some((i) => i.unit === unit && key(i.name) === key(ingredient)));
+}
+/** changes: [{ingredient, unit, from, to, keep}]; elke versie wordt één keer weggeschreven. */
+export function unitVersionOps(changes, skip = null) {
+  const rows = new Map();
+  for (const c of changes.filter((x) => x.keep !== 'none')) for (const { id } of unitUses(c.ingredient, c.unit, skip)) {
+    const v = rows.get(id) || store.get('recipe_versions', id);
+    rows.set(id, { ...v, ingredients: v.ingredients.map((i) => (i.unit === c.unit && key(i.name) === key(c.ingredient) ? applyUnit(i, c.from, c.to, c.keep) : i)) });
+  }
+  return [...rows.values()].map((row) => ({ table: 'recipe_versions', row }));
+}
+/** Voor de vraag aan de gebruiker: om hoeveel recepten gaat het, met een voorbeeld. */
+export function unitImpact(ingredient, unit, from, to, skip = null) {
+  const uses = unitUses(ingredient, unit, skip).map((v) => ({ v, i: v.ingredients.find((x) => x.unit === unit && key(x.name) === key(ingredient)) }))
+    .filter(({ i }) => { const n = amountOf(i, from); return n != null && Math.abs(n * to - i.grams) > 0.001; });
+  const [found] = uses;
+  if (!found) return null;
+  return { recipes: new Set(uses.map(({ v }) => v.recipe_id)).size, name: store.get('recipes', found.v.recipe_id)?.name || '', amount: amountOf(found.i, from), grams: found.i.grams };
+}
+export const unitGrams = (ingredient, unit) => myUnits().find((u) => key(u.ingredient) === key(ingredient) && u.unit === unit)?.grams ?? null;
 
 // ---------- categorieën ----------
 export function setCategories(book, changes, categories) {
@@ -257,7 +279,7 @@ export function cleanBundle(data) {
     created_at: date(v.created_at, /^\d{4}-\d{2}-\d{2}T/) || now(),
     base_recipe_id: v.base_recipe_id ? String(v.base_recipe_id) : null, base_grams: pos(v.base_grams),
     ingredients: list(v.ingredients).slice(0, 200).filter((i) => i && tidy(text(i.name, 120)) && num(i.grams) != null)
-      .map((i) => ({ name: tidy(text(i.name, 120)), grams: i.grams, ...(text(i.unit, 20) && { unit: text(i.unit, 20) }) })),
+      .map((i) => ({ name: tidy(text(i.name, 120)), grams: i.grams, ...(text(i.unit, 20) && { unit: text(i.unit, 20), ...(num(i.amount) != null && { amount: i.amount }) }) })),
     steps: list(v.steps).slice(0, 200).map((s) => text(s, 2000)).filter(Boolean), notes: text(v.notes, 20000), rating: 0,
     oven: v.oven ? { label: text(v.oven.label, 40), items: prepItems(Array.isArray(v.oven.items) ? v.oven : { temp: num(v.oven.temp), minutes: pos(v.oven.minutes), text: text(v.oven.text, 300) })
       .slice(0, 50).map((i) => ({ name: tidy(text(i.name, 60)), value: text(i.value, 300) })).filter((i) => i.name && i.value) } : null,

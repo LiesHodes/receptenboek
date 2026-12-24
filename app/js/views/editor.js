@@ -1,9 +1,9 @@
 // Recept aanmaken, aanpassen, als nieuwe versie opslaan, hernoemen of kopiëren.
 import { h, button, iconButton, go, toast, dialog, field, input, number, suffix, select, segmented, help, icon, fill, textarea, toggle, sortable, choose, confirm, stars, attempt } from '../ui.js';
-import { UNITS, SIZES, SIZE_LABELS, parseNum, fmtInput, fmtG, tidy, key, today, sumGrams, compose, scaleFactor, portionGrams, validateIngredients, unitMap, prepLabel, isOven, prepItems, prepDefaults } from '../domain.js';
+import { UNITS, SIZES, SIZE_LABELS, parseNum, fmtInput, fmtG, roundAmount, amountOf, tidy, key, today, sumGrams, compose, scaleFactor, portionGrams, validateIngredients, unitMap, prepLabel, isOven, prepItems, prepDefaults } from '../domain.js';
 import * as model from '../model.js';
 import * as store from '../store.js';
-import { ingredientTable, prepRows } from './shared.js';
+import { ingredientTable, prepRows, askUnit } from './shared.js';
 import { setVersion } from './book.js';
 
 export function editorView(bookId, recipeId, versionId) {
@@ -59,22 +59,31 @@ export function editorView(bookId, recipeId, versionId) {
   const rows = () => [...rowsBox.children].map((el) => rowOf.get(el));
   const gramsOf = (r) => { const n = parseNum(r.amount.value); return r.unit.value === 'gram' ? n : n * parseNum(r.factor.value); };
   function ingredientRow(ing = null) {
-    const known = ing?.unit && ing.unit !== 'gram' ? factorFor(ing.name, ing.unit) : null;
+    const inUnit = ing?.unit && ing.unit !== 'gram';
+    const known = inUnit ? factorFor(ing.name, ing.unit) ?? (ing.amount && ing.grams / ing.amount > 0 ? ing.grams / ing.amount : null) : null;
     const unitNow = known ? ing.unit : 'gram';
     const r = {};
-    r.name = input({ value: ing?.name || '', list: 'ingredienten', placeholder: 'Ingrediënt', 'aria-label': 'Ingrediënt', maxlength: 120, onchange: () => { if (r.unit.value !== 'gram' && !r.factor.value) r.factor.value = fmtInput(factorFor(r.name.value, r.unit.value)); drawPreview(); } });
-    r.amount = number({ value: ing ? fmtInput(known ? ing.grams / known : ing.grams) : '', placeholder: '0', 'aria-label': 'Hoeveelheid', oninput: () => drawPreview(), onkeydown: (e) => { if (e.key === 'Enter') { e.preventDefault(); addRow(el); } } });
-    r.factor = number({ value: fmtInput(known), 'aria-label': 'Gram per eenheid', oninput: () => { r.asked = true; drawPreview(); } });
+    r.name = input({ value: ing?.name || '', list: 'ingredienten', placeholder: 'Ingrediënt', 'aria-label': 'Ingrediënt', maxlength: 120, onchange: () => { if (r.unit.value !== 'gram' && !r.factor.value) { r.factor.value = fmtInput(factorFor(r.name.value, r.unit.value)); convert(); } drawPreview(); } });
+    r.amount = number({ value: ing ? fmtInput(known ? amountOf(ing, known) : ing.grams) : '', placeholder: '0', 'aria-label': 'Hoeveelheid', oninput: () => { r.hold = null; drawPreview(); }, onkeydown: (e) => { if (e.key === 'Enter') { e.preventDefault(); addRow(el); } } });
+    r.factor = number({ value: fmtInput(known), 'aria-label': 'Gram per eenheid', oninput: () => { convert(); drawPreview(); } });
+    // Na het kiezen van een andere eenheid blijft het gewicht gelijk: 100 gram wordt meteen 2 stuks.
+    // r.hold onthoudt wat er stond, tot de hoeveelheid zelf wordt aangepast.
+    const convert = () => {
+      const u = r.unit.value; const f = u === 'gram' ? 1 : parseNum(r.factor.value);
+      if (r.hold && f > 0) r.amount.value = u === r.hold.unit ? r.hold.text : fmtInput(roundAmount(r.hold.grams / f, u));
+    };
     r.unit = select(UNITS, unitNow, (u) => {
-      // De hoeveelheid in gram blijft gelijk als de omrekening bekend is.
-      const f = u === 'gram' ? 1 : factorFor(r.name.value, u); const g = r.grams;
-      r.factor.value = u === 'gram' ? '' : fmtInput(f);
-      if (f && Number.isFinite(g)) r.amount.value = fmtInput(g / f);
-      drawPreview();
+      if (!r.hold && Number.isFinite(r.grams)) r.hold = { grams: r.grams, text: r.amount.value, unit: r.unitWas };
+      r.unitWas = u;
+      r.factor.value = u === 'gram' ? '' : fmtInput(factorFor(r.name.value, u));
+      convert(); drawPreview();
     }, { 'aria-label': 'Eenheid' });
     r.equals = h('span', {});
     r.unitText = h('span', {});
-    r.factorLine = h('div', { class: 'factor-line' }, r.unitText, r.factor, 'gram', r.equals);
+    r.unitWas = unitNow;
+    r.undo = h('button', { type: 'button', class: 'link', onclick: () => { r.amount.value = r.hold.text; r.hold = null; touch(); drawPreview(); } });
+    r.factorLine = h('div', { class: 'factor-line', hidden: unitNow === 'gram' }, r.unitText, r.factor, 'gram', r.equals, r.undo);
+    if (ing) r.saved = { name: ing.name, grams: ing.grams, amount: r.amount.value, unit: unitNow, factor: r.factor.value };
     r.error = h('p', { class: 'error-text' });
     const el = h('div', { class: 'ing-row' }, h('button', { type: 'button', class: 'grip', 'aria-label': 'Versleep, of gebruik pijl omhoog en omlaag' }, icon('grip')), r.name, r.amount, r.unit,
       iconButton('close', 'Ingrediënt verwijderen', () => { el.remove(); touch(); if (!rowsBox.children.length) addRow(); drawPreview(); }), r.factorLine, r.error);
@@ -101,7 +110,9 @@ export function editorView(bookId, recipeId, versionId) {
       const isUnit = r.unit.value !== 'gram';
       r.factorLine.hidden = !isUnit;
       r.unitText.textContent = `1 ${r.unit.value} =`;
-      r.equals.textContent = isUnit && Number.isFinite(r.grams) ? `samen ${fmtG(r.grams)} g` : '';
+      r.equals.textContent = isUnit && Number.isFinite(r.grams) ? `samen ${fmtG(r.grams)} g` : isUnit && r.hold ? `${fmtG(r.hold.grams)} g wordt daarna omgerekend` : '';
+      r.undo.hidden = !(isUnit && r.hold?.unit === 'gram' && r.amount.value !== r.hold.text && Number.isFinite(r.grams));
+      r.undo.textContent = r.hold ? `Ik bedoel ${r.hold.text} ${r.unit.value}` : '';
       return { name: tidy(r.name.value), grams: r.grams };
     }).filter((r) => r.name && Number.isFinite(r.grams));
     const base = currentBase();
@@ -138,11 +149,15 @@ export function editorView(bookId, recipeId, versionId) {
       h('div', { class: 'row end' }, button('Annuleren', () => close()), button('Omrekenen', null, { kind: 'primary', type: 'submit' })));
     });
     if (!factor) return;
-    const els = [...rows().map((r) => r.amount), ...(v.base_recipe_id ? [baseGrams] : [])];
-    scaling = { factor: (scaling?.factor || 1) * factor, values: new Map(els.map((el) => {
+    const unitOf = new Map(rows().map((r) => [r.amount, r.unit.value]));
+    const els = [...unitOf.keys(), ...(v.base_recipe_id ? [baseGrams] : [])];
+    const total = (scaling?.factor || 1) * factor;
+    rows().forEach((r) => { r.hold = null; });
+    scaling = { factor: total, values: new Map(els.map((el) => {
       const old = scaling?.values.get(el); const original = old && old.after === el.value ? old.before : null;
       const n = parseNum(el.value); const before = original ?? (Number.isFinite(n) ? fmtInput(n / (scaling?.factor || 1)) : el.value);
-      if (Number.isFinite(n)) el.value = fmtInput(n * factor);
+      // Rekent vanaf de oorspronkelijke waarde, zodat afronden zich niet opstapelt.
+      if (Number.isFinite(n)) el.value = fmtInput(roundAmount(parseNum(before) * total, unitOf.get(el)));
       return [el, { before, after: el.value }];
     })) };
     resetButton.hidden = false; touch(); drawPreview();
@@ -156,6 +171,7 @@ export function editorView(bookId, recipeId, versionId) {
       if (saved && saved.after === el.value) el.value = saved.before;
       else if (Number.isFinite(n) && (saved || el !== baseGrams)) el.value = fmtInput(n / scaling.factor);
     });
+    rows().forEach((r) => { r.hold = null; });
     scaling = null; resetButton.hidden = true; touch(); drawPreview(); toast('De oude hoeveelheden zijn terug.');
   }, { kind: 'small', ico: 'restore' });
   resetButton.hidden = true;
@@ -224,12 +240,20 @@ export function editorView(bookId, recipeId, versionId) {
     if (catInput.value.trim()) addCat();
     const names = new Map(model.ingredientNames().map((n) => [key(n), n]));
     const kept = list.filter((r) => r.name.value.trim());
-    const ingredients = kept.map((r) => ({ name: names.get(key(r.name.value)) || tidy(r.name.value), grams: Math.round(r.grams * 1e6) / 1e6, ...(r.unit.value !== 'gram' && { unit: r.unit.value }) }));
+    const ingredients = kept.map((r) => {
+      const unit = r.unit.value; const s = r.saved;
+      const same = s && s.unit === unit && s.amount === r.amount.value && s.factor === r.factor.value; // niets gewijzigd: exacte waarde houden
+      return { name: names.get(key(r.name.value)) || tidy(r.name.value), grams: same ? s.grams : Math.round(r.grams * 1e6) / 1e6,
+        ...(unit !== 'gram' && { unit, amount: parseNum(r.amount.value) }) };
+    });
     return { title,
       version: { ...v, date: date.value || null, ingredients, base_grams: v.base_recipe_id ? parseNum(baseGrams.value) : null, notes: notes.value.trim(), rating,
         steps: [...stepBox.querySelectorAll('textarea')].map((t) => t.value.trim()).filter(Boolean),
         oven, portions: SIZES.some((s) => portions[s]) ? portions : null },
-      unitRows: kept.filter((r) => r.unit.value !== 'gram').map((r) => ({ ingredient: r.name.value, unit: r.unit.value, grams: parseNum(r.factor.value) })) };
+      unitRows: kept.filter((r) => r.unit.value !== 'gram').map((r) => {
+        const now = model.unitGrams(r.name.value, r.unit.value); // onaangeraakt veld: exacte waarde, geen afronding
+        return { ingredient: r.name.value, unit: r.unit.value, grams: now != null && fmtInput(now) === r.factor.value ? now : parseNum(r.factor.value) };
+      }) };
   }
   async function save(e) {
     e.preventDefault(); error.textContent = ''; e.currentTarget.querySelectorAll('.field-error').forEach((x) => x.remove());
@@ -256,8 +280,18 @@ export function editorView(bookId, recipeId, versionId) {
       if (!mode) return;
       if (mode === 'version' && data.version.date === original.date) data.version.date = today();
     }
+    // Ander gewicht per eenheid: ook andere recepten kunnen in die eenheid zijn ingevoerd.
+    const unitChanges = [];
+    for (const u of data.unitRows) {
+      const from = model.unitGrams(u.ingredient, u.unit);
+      if (from != null && fmtInput(from) === fmtInput(u.grams)) continue;
+      const c = { ingredient: u.ingredient, unit: u.unit, from, to: u.grams };
+      c.keep = await askUnit(c, isNew || mode === 'version' || mode === 'copy' ? null : v.id);
+      if (!c.keep) return;
+      unitChanges.push(c);
+    }
     guard.dirty = false;
-    const r = await attempt(() => model.saveEdit({ mode, recipe: store.get('recipes', recipe.id) || recipe, version: data.version, name: data.title, categories: cats, isBest, unitRows: data.unitRows }), `${data.title} is opgeslagen.`);
+    const r = await attempt(() => model.saveEdit({ mode, recipe: store.get('recipes', recipe.id) || recipe, version: data.version, name: data.title, categories: cats, isBest, unitRows: data.unitRows, unitChanges }), `${data.title} is opgeslagen.`);
     if (!r) { guard.dirty = true; return; }
     setVersion(r.recipe.id, r.version.id);
     go(`boek/${bookId}/${r.recipe.id}`);

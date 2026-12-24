@@ -1,6 +1,6 @@
 // P3/P4: overzicht van receptenboeken. P5/P6: boek aanmaken en bewerken.
 import { h, button, iconButton, menuButton, go, toast, field, input, number, suffix, textarea, select, toggle, segmented, help, empty, icon, fill, attempt } from '../ui.js';
-import { DEFAULT_PORTIONS, SIZE_LABELS, fmtInput, parseNum, tidy, key, prepDefaults } from '../domain.js';
+import { DEFAULT_PORTIONS, SIZE_LABELS, portionSummary, fmtInput, parseNum, tidy, key, prepDefaults } from '../domain.js';
 import * as model from '../model.js';
 import * as store from '../store.js';
 import * as cloud from '../cloud.js';
@@ -13,7 +13,8 @@ function card(book, items, sub) {
     h('a', { class: 'book-link', href: `#/boek/${book.id}` }, h('h2', {}, book.name)),
     menuButton(`Opties voor ${book.name}`, () => items, { cls: 'on-color' }),
     h('div', { class: 'book-body' }, h('p', { class: 'count' }, plural(model.recipesOf(book.id).filter((r) => !r.is_base).length)),
-      book.description && h('p', {}, book.description), sub && h('p', { class: 'hint' }, sub)));
+      book.description && h('p', {}, book.description),
+      h('dl', { class: 'book-portions', 'aria-label': 'Standaard porties' }, portionSummary(book.portions).map(([s, v]) => h('div', {}, h('dt', { title: SIZE_LABELS[s] }, s), h('dd', {}, v)))), sub && h('p', { class: 'hint' }, sub)));
 }
 
 export function booksView() {

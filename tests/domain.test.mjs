@@ -126,3 +126,10 @@ test('filteren op basisrecept', () => {
   assert.deepEqual(names('geen'), ['Los']);
   assert.equal(names('').length, 4);
 });
+
+test('standaardporties op de cover van een boek', () => {
+  const text = (p) => d.portionSummary(p).map((x) => x.join(' ')).join(', ');
+  assert.equal(text({ mode: 'fixed', grams: { S: 500, M: 1000, L: 1500 }, pct: { S: 25, L: 10 } }), 'S 500 g, M 1000 g, L 1500 g');
+  assert.equal(text({ mode: 'fixed', grams: { S: null, M: 1000, L: null }, pct: { S: 25, L: 10 } }), 'S 750 g, M 1000 g, L 1100 g');
+  assert.equal(text({ mode: 'percent', grams: {}, pct: { S: 12.5, L: 0 } }), 'S -12,5%, M 100%, L 100%');
+});
